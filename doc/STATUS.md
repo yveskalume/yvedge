@@ -45,13 +45,13 @@ on real Dukascopy data for January 2024.
 | Performance metrics | Done (all metrics in section 13; undefined values explicit) |
 | Equity and drawdown charts | Done (plus monthly returns and distributions) |
 
-## Phase 4: research tools: partial
+## Phase 4: research tools: done
 
 | Item | Status |
 |---|---|
 | Additional indicators | Done: ADX, Supertrend, Stochastic, ROC, CCI, Williams %R, Keltner, Donchian, OBV, VWAP (tick-volume) |
 | Market structure detection | Done: swings, HH/HL/LH/LL, BOS, CHoCH, support/resistance zones (chart overlay) |
-| Chart pattern detection | Partial: engulfing, hammer, shooting star, doji, double and triple tops/bottoms, head and shoulders and its inverse. Missing: triangles, flags, wedges, rectangles |
+| Chart pattern detection | Done: engulfing, hammer, shooting star, doji, double and triple tops/bottoms, head and shoulders and its inverse, ascending/descending/symmetrical triangles, rising/falling wedges, rectangles, bull/bear flags; developing vs confirmed vs invalidated; no probability scores |
 | Strategy comparison | Done (side-by-side table of selected runs) |
 | Out-of-sample validation, walk-forward | Done (fixed-parameter segments; no optimiser) |
 | Visual strategy builder | Done: AND/OR/NOT groups, comparisons, crossovers, price and indicator operands on any timeframe with bars-ago, session and market-structure conditions, ATR or swing stops, early exits; versioned validated JSON with import/export; same engine as coded strategies (a test checks a rule-built EMA crossover matches the coded one exactly) |

@@ -5,8 +5,9 @@ matters.
 
 ## Not implemented yet
 
-- **Phase 4 remainder**: triangle, flag, wedge and rectangle pattern detection; multi-parameter
-  (grid) sensitivity.
+- Pattern detection is rule-based with fixed geometric thresholds (documented in
+  `Patterns.kt`); it will disagree with a human eye on borderline shapes. Multi-parameter (grid)
+  sensitivity is not implemented (one parameter at a time only).
 - Visual strategy builder: no pattern conditions yet, no trailing stops, one position at a time.
 - **Phase 5**: live market data, broker adapters (cTrader, OANDA, MT5), market scanner, signal
   notifications (desktop, Telegram), live paper trading, economic calendar and news filter.

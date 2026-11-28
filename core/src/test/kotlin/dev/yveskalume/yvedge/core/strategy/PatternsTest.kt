@@ -88,6 +88,48 @@ class PatternsTest {
         assertEquals(PatternStatus.CONFIRMED, tb.status)
     }
 
+    /** Candles following straight lines between pivots (index, price), then [tail] closes. */
+    private fun zigzag(pivots: List<Pair<Int, Double>>, tail: List<Double> = emptyList()): List<Candle> {
+        val closes = mutableListOf<Double>()
+        for ((a, b) in pivots.zipWithNext()) for (i in a.first until b.first) closes += a.second + (b.second - a.second) * (i - a.first) / (b.first - a.first)
+        closes += pivots.last().second
+        closes += tail
+        return path(closes)
+    }
+
+    private val gp = PatternDetector.Params(swingLeft = 2, swingRight = 2)
+
+    private fun geometric(c: List<Candle>) = PatternDetector.detect(c, gp).filter { it.points.size >= 4 && it.type !in setOf("Double top", "Double bottom", "Triple top", "Triple bottom", "Head and shoulders", "Inverse head and shoulders") }
+
+    @Test
+    fun `ascending triangle confirms on an upward breakout`() {
+        val c = zigzag(listOf(0 to 10.0, 6 to 12.0, 12 to 10.5, 18 to 12.0, 24 to 11.0, 30 to 12.0, 36 to 11.5, 39 to 11.9), listOf(12.3, 12.7, 13.0))
+        val d = geometric(c).first()
+        assertEquals("Ascending triangle", d.type)
+        assertEquals(Bias.BULLISH, d.bias)
+        assertEquals(PatternStatus.CONFIRMED, d.status)
+        assertTrue(c[d.knownAt].close > 12.0)
+    }
+
+    @Test
+    fun `rectangle takes the direction of its breakout`() {
+        val c = zigzag(listOf(0 to 11.0, 6 to 12.0, 12 to 10.0, 18 to 12.0, 24 to 10.0, 30 to 12.0, 36 to 10.0, 39 to 10.6), listOf(10.2, 9.6, 9.2))
+        val d = geometric(c).first()
+        assertEquals("Rectangle", d.type)
+        assertEquals(PatternStatus.CONFIRMED, d.status)
+        assertEquals(Bias.BEARISH, d.bias)
+    }
+
+    @Test
+    fun `falling wedge and bull flag are recognised`() {
+        val wedge = zigzag(listOf(0 to 14.0, 6 to 13.6, 12 to 11.0, 18 to 12.8, 24 to 10.6, 30 to 12.0, 36 to 10.3, 39 to 10.9), listOf(11.6, 12.2))
+        assertEquals("Falling wedge", geometric(wedge).first().type)
+        val flag = zigzag(listOf(0 to 10.0, 10 to 14.0, 13 to 13.4, 16 to 13.8, 19 to 13.2, 22 to 13.6, 25 to 13.0, 27 to 13.3), listOf(13.9, 14.4))
+        val f = geometric(flag).first()
+        assertEquals("Bull flag", f.type, f.explanation)
+        assertEquals(PatternStatus.CONFIRMED, f.status)
+    }
+
     @Test
     fun `detections never depend on later candles`() {
         val bars = randomWalk(800, seed = 21, step = 0.0012).map { it.bid }

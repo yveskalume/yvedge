@@ -48,8 +48,8 @@ data class PatternDetection(
 
 /**
  * Rule-based pattern detection. Implemented: bullish/bearish engulfing, hammer, shooting star,
- * doji, double and triple tops/bottoms, head and shoulders and its inverse. Not implemented yet:
- * triangles, flags, wedges and rectangles (see doc/KNOWN_LIMITATIONS.md).
+ * doji, double and triple tops/bottoms, head and shoulders and its inverse, triangles
+ * (ascending, descending, symmetrical), rising/falling wedges, rectangles and bull/bear flags.
  *
  * Candlestick patterns only count candles whose range is at least `minRangeAtr` x ATR(14) so tiny
  * candles do not produce noise. Double tops/bottoms use confirmed swings (see [MarketStructure]).
@@ -101,6 +101,7 @@ object PatternDetector {
         out += doubles(c, atr, p, top = false)
         out += threePeaks(c, atr, p, top = true)
         out += threePeaks(c, atr, p, top = false)
+        out += geometric(c, atr, p)
         return out.sortedBy { it.detectedAt }
     }
 
@@ -248,6 +249,112 @@ private fun threePeaks(c: List<Candle>, atr: List<Double?>, p: PatternDetector.P
     return out
 }
 
+private data class Line(val slope: Double, val intercept: Double) {
+    fun at(i: Int) = intercept + slope * i
+}
+
+private fun fit(points: List<Swing>): Line {
+    val n = points.size.toDouble()
+    val mx = points.sumOf { it.index.toDouble() } / n
+    val my = points.sumOf { it.price } / n
+    val sxx = points.sumOf { (it.index - mx) * (it.index - mx) }
+    val slope = if (sxx == 0.0) 0.0 else points.sumOf { (it.index - mx) * (it.price - my) } / sxx
+    return Line(slope, my - slope * mx)
+}
+
+/**
+ * Triangles, wedges, rectangles and flags from trendlines fitted (least squares) through the last
+ * 4-6 confirmed swings (at least two highs and two lows) spanning at most 2 x `maxBarsBetween`
+ * bars. Line moves are measured in ATR over the pattern span:
+ * - flat: moves less than 0.5 ATR; rising/falling: moves more than 0.5 ATR;
+ * - converging: the gap between the lines shrinks to below 70% of its starting width;
+ * - every swing lies within 0.5 ATR of its line.
+ * Rectangle (both flat), ascending triangle (flat top, rising lows), descending triangle (falling
+ * highs, flat bottom), symmetrical triangle (falling highs, rising lows), rising wedge (both rising,
+ * converging; bearish), falling wedge (both falling, converging; bullish). A flag is a parallel
+ * channel of at most 30 bars sloping against a pole of at least 3 ATR in the preceding 15 bars.
+ * Confirmed by a close beyond the line in the pattern's direction (either line for neutral
+ * rectangles and symmetrical triangles), invalidated by a close beyond the other line first.
+ */
+private fun geometric(c: List<Candle>, atr: List<Double?>, p: PatternDetector.Params): List<PatternDetection> {
+    val sw = MarketStructure.swings(c, p.swingLeft, p.swingRight)
+    val out = mutableListOf<PatternDetection>()
+    var lastUsed = -1
+    for (e in sw.indices) {
+        val end = sw[e]
+        val window = sw.subList(maxOf(0, e - 5), e + 1).filter { it.index > lastUsed && it.index >= end.index - 2 * p.maxBarsBetween }
+        val highs = window.filter { it.type == SwingType.HIGH }
+        val lows = window.filter { it.type == SwingType.LOW }
+        if (highs.size < 2 || lows.size < 2) continue
+        val a = atr[end.index] ?: continue
+        val start = window.first().index
+        val span = (end.index - start).coerceAtLeast(1)
+        val up = fit(highs); val lo = fit(lows)
+        if (highs.any { kotlin.math.abs(it.price - up.at(it.index)) > 0.5 * a } || lows.any { kotlin.math.abs(it.price - lo.at(it.index)) > 0.5 * a }) continue
+        val w0 = up.at(start) - lo.at(start); val w1 = up.at(end.index) - lo.at(end.index)
+        if (w0 <= 0 || w1 <= 0) continue
+        val dH = up.slope * span / a; val dL = lo.slope * span / a
+        val converging = w1 < 0.7 * w0
+        val flat = { d: Double -> kotlin.math.abs(d) < 0.5 }
+        val poleFrom = maxOf(0, start - 15)
+        val pole = (c[start].close - c[poleFrom].close) / a
+        val parallel = !converging && kotlin.math.abs(dH - dL) < 1.0
+        val (name, bias) = when {
+            parallel && span <= 30 && pole >= 3 && dH < -0.3 && dL < -0.3 -> "Bull flag" to Bias.BULLISH
+            parallel && span <= 30 && pole <= -3 && dH > 0.3 && dL > 0.3 -> "Bear flag" to Bias.BEARISH
+            flat(dH) && flat(dL) -> "Rectangle" to Bias.NEUTRAL
+            flat(dH) && dL > 0.5 && converging -> "Ascending triangle" to Bias.BULLISH
+            dH < -0.5 && flat(dL) && converging -> "Descending triangle" to Bias.BEARISH
+            dH < -0.5 && dL > 0.5 -> "Symmetrical triangle" to Bias.NEUTRAL
+            dH > 0.5 && dL > 0.5 && converging -> "Rising wedge" to Bias.BEARISH
+            dH < -0.5 && dL < -0.5 && converging -> "Falling wedge" to Bias.BULLISH
+            else -> continue
+        }
+        var status = PatternStatus.DEVELOPING
+        var knownAt = end.confirmedAt
+        var finalBias = bias
+        var direction = ""
+        for (t in end.confirmedAt + 1 until c.size) {
+            val close = c[t].close
+            val brokeUp = close > up.at(t); val brokeDown = close < lo.at(t)
+            if (!brokeUp && !brokeDown) continue
+            knownAt = t
+            direction = if (brokeUp) "upward" else "downward"
+            status = when (bias) {
+                Bias.NEUTRAL -> { finalBias = if (brokeUp) Bias.BULLISH else Bias.BEARISH; PatternStatus.CONFIRMED }
+                Bias.BULLISH -> if (brokeUp) PatternStatus.CONFIRMED else PatternStatus.INVALIDATED
+                Bias.BEARISH -> if (brokeDown) PatternStatus.CONFIRMED else PatternStatus.INVALIDATED
+            }
+            break
+        }
+        val at = if (status == PatternStatus.DEVELOPING) c.lastIndex else knownAt
+        val confirm = when (finalBias) { Bias.BULLISH -> up.at(at); Bias.BEARISH -> lo.at(at); Bias.NEUTRAL -> null }
+        val invalid = when (finalBias) { Bias.BULLISH -> lo.at(at); Bias.BEARISH -> up.at(at); Bias.NEUTRAL -> null }
+        out += PatternDetection(
+            type = name,
+            bias = finalBias,
+            points = window.map { PatternPoint(it.index, it.price, if (it.type == SwingType.HIGH) "H" else "L") },
+            startIndex = start,
+            endIndex = at,
+            confirmationLevel = confirm,
+            invalidationLevel = invalid,
+            status = status,
+            detectedAt = end.confirmedAt,
+            knownAt = knownAt,
+            explanation = "%s over %d bars: upper line moves %+.1f ATR, lower line %+.1f ATR%s%s. %s".format(
+                name, span, dH, dL, if (converging) ", converging" else "", if (name.endsWith("flag")) ", pole %+.1f ATR".format(pole) else "",
+                when (status) {
+                    PatternStatus.DEVELOPING -> "Waiting for a close beyond a trendline."
+                    PatternStatus.CONFIRMED -> "Confirmed by a $direction close beyond the trendline."
+                    PatternStatus.INVALIDATED -> "Invalidated by a $direction close beyond the opposite trendline."
+                },
+            ),
+        )
+        lastUsed = end.index
+    }
+    return out
+}
+
 object PatternIndicator : Indicator {
     override val metadata = IndicatorMetadata(
         id = "patterns",
@@ -280,7 +387,15 @@ object PatternIndicator : Indicator {
                 val top = d.bias == Bias.BEARISH
                 val tag = when (d.type) {
                     "Double top" -> "DT"; "Double bottom" -> "DB"; "Triple top" -> "TT"; "Triple bottom" -> "TB"
-                    "Head and shoulders" -> "H&S"; else -> "iH&S"
+                    "Head and shoulders" -> "H&S"; "Inverse head and shoulders" -> "iH&S"
+                    "Ascending triangle" -> "AscTri"; "Descending triangle" -> "DescTri"; "Symmetrical triangle" -> "SymTri"
+                    "Rising wedge" -> "RWedge"; "Falling wedge" -> "FWedge"; "Rectangle" -> "Rect"
+                    "Bull flag" -> "BullFlag"; else -> "BearFlag"
+                }
+                if (d.confirmationLevel == null) {
+                    // Neutral and still developing: just label it.
+                    annotations += Annotation(d.points.last().index, d.detectedAt, d.points.last().price, tag, AnnotationPosition.ABOVE, color)
+                    continue
                 }
                 val peak = d.points.last()
                 annotations += Annotation(peak.index, d.detectedAt, peak.price, tag, if (top) AnnotationPosition.ABOVE else AnnotationPosition.BELOW, color)
