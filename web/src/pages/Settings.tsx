@@ -32,6 +32,13 @@ export function Settings() {
             {instruments.map(i => <InstrumentEditor key={i.symbol} instrument={i} onSaved={() => { reloadInstruments(); notify(`${i.displayName} saved`) }} />)}
           </div>
         </Panel>
+        <Panel title="About">
+          <div className="p-2.5 leading-relaxed flex flex-col gap-1.5">
+            <div>YvEdge is a local research and simulation tool. It does not place real orders and does not promise profitable results.</div>
+            <div>Charts are rendered with TradingView Lightweight Charts™, Copyright © TradingView, Inc. <a className="text-accent underline" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">https://www.tradingview.com/</a></div>
+            <div className="text-muted">Third-party licenses are listed in doc/DEPENDENCIES.md.</div>
+          </div>
+        </Panel>
         <Panel title="Keyboard shortcuts">
           <div className="p-2.5 grid grid-cols-2 gap-x-8 gap-y-1">
             {[['Space', 'Play / pause replay'], ['Right arrow', 'Next candle (replay)'], ['Shift + Right arrow', 'Next minute (replay)'], ['Esc', 'Crosshair (cancel drawing)'],

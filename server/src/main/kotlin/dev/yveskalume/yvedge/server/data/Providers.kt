@@ -43,7 +43,8 @@ class ProviderException(message: String, val retryable: Boolean) : Exception(mes
 class DukascopyProvider(
     private val baseUrl: String = "https://datafeed.dukascopy.com/datafeed",
     private val pauseMillis: Long = 350,
-    private val maxAttempts: Int = 5,
+    private val maxAttempts: Int = 8,
+    private val maxBackoffMillis: Long = 60_000,
     private val http: HttpFetcher = JavaHttpFetcher(),
 ) : HistoricalDataProvider {
     override val id = "dukascopy"
@@ -75,7 +76,7 @@ class DukascopyProvider(
                 http.get(url)
             } catch (e: Exception) {
                 if (attempt == maxAttempts - 1) throw ProviderException("Network error for $url: ${e.message}", retryable = true)
-                delay(wait); wait *= 2
+                delay(wait); wait = (wait * 2).coerceAtMost(maxBackoffMillis)
                 return@repeat
             }
             when {
@@ -83,7 +84,7 @@ class DukascopyProvider(
                 status == 404 -> return ByteArray(0)
                 status == 429 || status >= 500 -> {
                     if (attempt == maxAttempts - 1) throw ProviderException("Dukascopy returned HTTP $status for $url after $maxAttempts attempts", retryable = true)
-                    delay(wait); wait *= 2
+                    delay(wait); wait = (wait * 2).coerceAtMost(maxBackoffMillis)
                 }
                 else -> throw ProviderException("Dukascopy returned HTTP $status for $url", retryable = false)
             }

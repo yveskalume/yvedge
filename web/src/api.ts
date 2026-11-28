@@ -169,3 +169,56 @@ export const api = {
 export type DrawingKind = 'hline' | 'vline' | 'trend' | 'rect' | 'zone' | 'fib' | 'long' | 'short' | 'text'
 export interface DrawingPoint { time: number; price: number }
 export interface Drawing { id: string; kind: DrawingKind; points: DrawingPoint[]; text?: string; color?: string }
+
+// ---------------------------------------------------------------------------------- strategies & backtests
+
+export interface StrategyParam extends ParameterSpec { choices: string[]; description: string }
+export interface StrategyDef { id: string; name: string; description: string; version: number; parameters: StrategyParam[] }
+export interface StrategyConfig { id: string; name: string; strategyId: string; params: Record<string, number>; notes: string; createdAt: number; updatedAt: number }
+
+export interface Metric { value: Dec | null; note: string }
+export interface SideStats { trades: number; winRate: Metric; netProfit: Dec; expectancy: Metric }
+export interface Metrics {
+  initialCapital: Dec; finalCapital: Dec; netProfit: Dec; grossProfit: Dec; grossLoss: Dec; totalCommission: Dec; totalSwap: Dec
+  estimatedSpreadCost: Dec; totalReturnPercent: Metric; trades: number; wins: number; losses: number; winRate: Metric; lossRate: Metric
+  profitFactor: Metric; averageWin: Metric; averageLoss: Metric; averagePlannedRewardRisk: Metric; averageR: Metric; expectancy: Metric
+  maxDrawdown: Dec; maxDrawdownPercent: Metric; maxDrawdownDurationMs: number; maxConsecutiveWins: number; maxConsecutiveLosses: number
+  long: SideStats; short: SideStats; exposurePercent: Metric; sharpe: Metric; sortino: Metric; ambiguousTrades: number; gappedTrades: number
+}
+export interface Bucket { label: string; trades: number; netProfit: Dec; winRate: Metric }
+export interface Analytics {
+  monthly: { month: string; netProfit: Dec; returnPercent: Metric; trades: number }[]
+  rDistribution: Bucket[]; durationDistribution: Bucket[]; bySession: Bucket[]; byWeekday: Bucket[]; bySide: Bucket[]; byRegime: Bucket[]; byInstrument: Bucket[]
+}
+export interface Condition { label: string; status: 'SATISFIED' | 'PENDING' | 'FAILED' | 'INVALIDATED'; detail: string }
+export interface EntryContext { signalTime: number; conditions: Condition[]; indicatorValues: Record<string, number | null>; regime: string }
+export interface BacktestConfig {
+  strategyId: string; params: Record<string, number>; symbol: string; from: number; to: number
+  execution: Partial<ExecutionConfig>; limits: Partial<RiskLimits>; riskPercent: Dec; warmupDays: number
+}
+export interface BacktestResult {
+  config: BacktestConfig & { execution: ExecutionConfig; limits: RiskLimits }; strategyName: string; strategyVersion: number; resolvedParams: Record<string, number>
+  dataFingerprint: string
+  coverage: { m1Bars: number; firstBar: number | null; lastBar: number | null; barsWithAsk: number; unexpectedGaps: number; largestGapMinutes: number; requestedFrom: number; requestedTo: number }
+  trades: Trade[]; entryContexts: Record<string, EntryContext>; equity: { time: number; balance: Dec; equity: Dec }[]
+  metrics: Metrics; analytics: Analytics; warnings: string[]
+  log: { time: number; state: string; action: string; conditions: Condition[] }[]
+  rejectedOrders: string[]; assumptions: string[]
+}
+export type ValidationMode = 'NONE' | 'IN_OUT_OF_SAMPLE' | 'WALK_FORWARD'
+export interface BacktestRequest { name: string; config: BacktestConfig; validation: { mode: ValidationMode; inSamplePercent: number; folds: number } }
+export interface BacktestRun { id: string; name: string; request: BacktestRequest; status: 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'; progress: number; error: string | null; summary: Metrics | null; createdAt: number; finishedAt: number | null }
+export interface SegmentResult { label: string; from: number; to: number; kind: string; metrics: Metrics; trades: number }
+export interface BacktestDetail { run: BacktestRun; result: BacktestResult | null; segments: SegmentResult[] }
+
+export const strategyApi = {
+  strategies: () => request<StrategyDef[]>('GET', '/strategies'),
+  configs: () => request<StrategyConfig[]>('GET', '/strategy-configs'),
+  saveConfig: (c: Partial<StrategyConfig> & { name: string; strategyId: string; params: Record<string, number> }) => request<StrategyConfig>('POST', '/strategy-configs', c),
+  deleteConfig: (id: string) => request('DELETE', `/strategy-configs/${id}`),
+  backtests: () => request<BacktestRun[]>('GET', '/backtests'),
+  startBacktest: (r: BacktestRequest) => request<BacktestRun>('POST', '/backtests', r),
+  backtest: (id: string) => request<BacktestDetail>('GET', `/backtests/${id}`),
+  cancelBacktest: (id: string) => request('POST', `/backtests/${id}/cancel`),
+  deleteBacktest: (id: string) => request('DELETE', `/backtests/${id}`),
+}

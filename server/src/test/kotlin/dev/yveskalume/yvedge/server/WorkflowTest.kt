@@ -139,6 +139,73 @@ class WorkflowTest {
         }
     }
 
+    /** Random-walk M1 bars (synthetic) so strategies produce trades in both directions. */
+    private fun randomCsv(days: Int): String = buildString {
+        appendLine("time,open,high,low,close,ask_open,ask_high,ask_low,ask_close")
+        val rnd = java.util.Random(7)
+        var p = 1.1
+        for (i in 0 until days * 1440) {
+            val o = p
+            val c = o + (rnd.nextDouble() - 0.5) * 0.0008
+            val h = maxOf(o, c) + rnd.nextDouble() * 0.0003
+            val l = minOf(o, c) - rnd.nextDouble() * 0.0003
+            p = c
+            val t = Instant.ofEpochMilli(day0 + i * 60_000L)
+            appendLine("$t,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f".format(o, h, l, c, o + 0.00008, h + 0.00008, l + 0.00008, c + 0.00008))
+        }
+    }
+
+    @Test
+    fun `import, configure strategy, backtest, inspect trade and review performance`() {
+        val dir = Files.createTempDirectory("yvedge-test")
+        testApplication {
+            val ctx = AppContext(dir, providers = emptyList())
+            application { module(ctx) }
+            val jobId = AppJson.parseToJsonElement(client.post("/api/imports/csv?symbol=EURUSD") { setBody(randomCsv(12)) }.bodyAsText()).str("id")
+            var job: JsonElement
+            do { Thread.sleep(50); job = json("GET", "/api/imports/$jobId").second } while (job.str("status") == "RUNNING")
+            assertEquals("COMPLETED", job.str("status"))
+
+            val (_, strategies) = json("GET", "/api/strategies")
+            assertTrue((strategies as JsonArray).map { it.str("id") }.containsAll(listOf("breakout-retest", "ema-crossover", "rsi-mean-reversion", "bollinger-breakout")))
+
+            val (cfgStatus, cfg) = json("POST", "/api/strategy-configs", """{"name":"EMA 10/30 M15","strategyId":"ema-crossover","params":{"timeframe":2,"fast":10,"slow":30}}""")
+            assertEquals(HttpStatusCode.OK, cfgStatus, cfg.toString())
+            val (badStatus, bad) = json("POST", "/api/strategy-configs", """{"name":"bad","strategyId":"ema-crossover","params":{"fast":50,"slow":20}}""")
+            assertEquals(HttpStatusCode.BadRequest, badStatus)
+            assertTrue(bad.str("error").contains("fast EMA"))
+
+            val from = day0 + 2 * 86_400_000L
+            val to = day0 + 12 * 86_400_000L
+            val (startStatus, started) = json("POST", "/api/backtests", """{"name":"test run","config":{"strategyId":"ema-crossover","symbol":"EURUSD","from":$from,"to":$to,
+                "params":{"timeframe":2,"fast":10,"slow":30},"riskPercent":"1","warmupDays":2,"limits":{"maxRiskPerTradePercent":"5"}},
+                "validation":{"mode":"IN_OUT_OF_SAMPLE","inSamplePercent":60}}""")
+            assertEquals(HttpStatusCode.OK, startStatus, started.toString())
+            val id = started.str("id")
+            var detail: JsonElement
+            var tries = 0
+            do { Thread.sleep(100); detail = json("GET", "/api/backtests/$id").second } while (detail.jsonObject["run"]!!.str("status") == "RUNNING" && tries++ < 300)
+            assertEquals("COMPLETED", detail.jsonObject["run"]!!.str("status"), detail.toString().take(500))
+            val result = detail.jsonObject["result"]!!.jsonObject
+            val trades = result["trades"]!!.jsonArray
+            assertTrue(trades.size > 3, "trades: ${trades.size}")
+            val metrics = result["metrics"]!!.jsonObject
+            assertEquals(trades.size, metrics["trades"]!!.jsonPrimitive.content.toInt())
+            assertEquals(2, detail.jsonObject["segments"]!!.jsonArray.size)
+            // Inspect a trade: entry conditions are stored with it.
+            val first = trades[0].jsonObject
+            val entryCtx = result["entryContexts"]!!.jsonObject[first["positionId"]!!.jsonPrimitive.content]!!.jsonObject
+            assertTrue(entryCtx["conditions"]!!.jsonArray.isNotEmpty())
+            // Trades are in the journal as backtest trades.
+            val (_, journal) = json("GET", "/api/trades?source=backtest")
+            assertEquals(trades.size, (journal as JsonArray).size)
+            // Listing shows the summary.
+            val (_, list) = json("GET", "/api/backtests")
+            assertEquals(metrics["netProfit"], (list as JsonArray)[0].jsonObject["summary"]!!.jsonObject["netProfit"])
+            ctx.db.close()
+        }
+    }
+
     @Test
     fun `rejects bad input with readable errors`() {
         val dir = Files.createTempDirectory("yvedge-test")

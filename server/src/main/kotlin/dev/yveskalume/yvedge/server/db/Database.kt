@@ -123,6 +123,28 @@ class Database(val path: Path) {
                 value TEXT NOT NULL
             )
             """.trimIndent(),
+            """
+            CREATE TABLE strategy_configs (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                strategy_id TEXT NOT NULL,
+                params TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE backtests (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                request TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error TEXT,
+                summary TEXT,
+                result TEXT,
+                created_at INTEGER NOT NULL,
+                finished_at INTEGER
+            )
+            """.trimIndent(),
         )
     }
 }

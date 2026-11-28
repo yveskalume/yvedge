@@ -62,7 +62,7 @@ export function Chart(props: ChartProps) {
     const el = container.current!
     const chart = createChart(el, {
       autoSize: true,
-      layout: { attributionLogo: false, fontSize: 11 },
+      layout: { attributionLogo: true, fontSize: 11 },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { borderVisible: false },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 8 },

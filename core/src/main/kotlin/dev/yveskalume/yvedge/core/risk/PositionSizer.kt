@@ -64,7 +64,7 @@ object PositionSizer {
         val entry = instrument.roundPrice(req.entry)
         val stop = instrument.roundPrice(req.stopLoss)
         val distance = (entry - stop).abs()
-        val budget = (req.equity * req.riskPercent / HUNDRED).setScale(2, RoundingMode.HALF_EVEN)
+        val budget = (req.equity * req.riskPercent).divide(HUNDRED, mc).setScale(2, RoundingMode.HALF_EVEN)
 
         val wrongSide = (req.side == Side.BUY && stop >= entry) || (req.side == Side.SELL && stop <= entry)
         if (wrongSide) messages += "The stop loss must be ${if (req.side == Side.BUY) "below" else "above"} the entry for a ${req.side} trade"

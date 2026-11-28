@@ -32,6 +32,7 @@ class AppContext(
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val imports = ImportJobs(scope, bars, providers)
     val replayService = ReplayService(instruments, bars, replays, trades)
+    val backtests = BacktestService(instruments, bars, db, trades, scope)
 }
 
 fun main() {

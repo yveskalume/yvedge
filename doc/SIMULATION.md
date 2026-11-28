@@ -1,0 +1,113 @@
+# Simulation assumptions
+
+Every number YvEdge produces depends on these rules. They are implemented in
+`core/.../execution/SimulatedBroker.kt`, `core/.../replay/ReplaySession.kt` and
+`core/.../backtest/Backtester.kt`, and covered by tests in `core/src/test`.
+
+## Time and data
+
+- All timestamps are UTC epoch milliseconds. A bar's time is its **open** time. The display
+  time zone only changes presentation.
+- M1 is the canonical stored resolution. Higher timeframes are aggregated locally:
+  - M5..H4 buckets are aligned to multiples of their length since the Unix epoch (H4 starts at
+    00:00, 04:00, ... UTC).
+  - D1 starts at 00:00 UTC. FX brokers often close the day at 17:00 New York instead, so daily
+    candles and the small Sunday candle differ from such charts (see `DECISIONS.md`).
+  - W1 starts on Sunday 00:00 UTC so the Sunday evening open belongs to the new week.
+- A higher-timeframe bar is **complete** only when its bucket end is at or before the current
+  simulation time. A forming bar is built only from the M1 bars already revealed. When data stops
+  inside a bucket (Friday close), that bucket completes when the next bar arrives after its end.
+- Simulation time is the close of the last processed M1 bar. The system clock is never used.
+
+## What strategies can see
+
+- Only **closed** bars of each declared timeframe (`FrameView`).
+- Indicators are causal: value *i* depends only on bars 0..*i*. A property test mutates future
+  candles for every registered indicator and checks the past is unchanged.
+- Swing points (pivots) are usable only after their `swingRight` confirmation bars have closed.
+- The backtester and replay share the same broker, so a strategy behaves the same in both.
+
+## Order execution
+
+| Situation | Fill |
+|---|---|
+| Market order or manual close submitted at time T | Open of the next M1 bar: buy at ask, sell at bid, plus adverse slippage |
+| Decision taken on a candle close | Same: next M1 open, never the close the decision was based on |
+| Buy limit L (ask low <= L) | min(ask open, L): a gap below L fills at the better open |
+| Buy stop S (ask high >= S) | max(ask open, S) + slippage: a gap above S fills at the worse open |
+| Sell limit / sell stop | Mirror of the above on the bid |
+| Long exits | On the bid. Short exits on the ask |
+| Stop loss gapped through (bar opens beyond it) | Bar open, minus slippage. Trade flagged `gapped` |
+| Take profit gapped through | Bar open (better than the target) |
+| Stop and target both inside one bar | `ambiguityPolicy`: stop first (default, conservative) or target first. Trade flagged `ambiguous` |
+| Pending order filled inside a bar | Its stop is assumed hit in the same bar if the bar reached it (flagged ambiguous). Its target is never taken in the fill bar because the path inside the bar is unknown |
+| Pending order with `expiresAt` | Cancelled at the first bar opening at or after that time |
+
+- **Bid/ask**: Dukascopy data has both sides per minute. Without ask data, ask = bid + the
+  configured `fallbackSpread` for all four prices, and trades record `askSource = MODELED_SPREAD`.
+- Partial fills, order book depth and requotes are not modelled: an order fills completely.
+- Prices are rounded half-even to the instrument tick before execution.
+
+## Costs
+
+- **Commission**: per lot per side in account currency, charged at entry and exit; pro-rated
+  on partial closes.
+- **Spread**: paid implicitly through bid/ask fills. Metrics report an estimate
+  (spread at entry x size) that is already inside gross P&L.
+- **Slippage**: fixed adverse amount in price units on market fills, stop fills and stop exits.
+- **Swap / financing**: per lot, in account currency, charged once for each daily rollover hour
+  (default 22:00 UTC) crossed while the position is open. Weekend rollovers are charged as the
+  calendar passes them; brokers' triple-swap Wednesday is not modelled, so the weekly total is
+  the same but the day differs.
+
+## Account, margin and currency
+
+- Balance changes only on realised P&L, commission and swap. Equity = balance + unrealised P&L
+  at the last close (longs at bid, shorts at ask).
+- Margin = lots x contract size x price / leverage, converted to the account currency.
+- **Stop-out**: after each bar, equity is evaluated at the worst price of the bar for every open
+  position. If equity / used margin falls below `stopOutLevel` (default 50%), all positions are
+  closed at that worst price (conservative approximation of a broker's intrabar stop-out).
+- **Currency conversion**: amounts in the instrument's quote currency are converted to the
+  account currency exactly when the account currency is the quote currency (USD for EUR/USD and
+  XAU/USD) or the base currency (using the trade price). Other pairs need a static rate in
+  `ExecutionConfig.staticRates`; without one the engine refuses to guess and raises an error.
+- Money is `BigDecimal`, booked rounded half-even to 2 decimals.
+
+## Risk rules
+
+- Position size = risk budget / (stop distance x contract size converted + round-trip
+  commission (+ spread for the calculator)), rounded **down** to the lot step. If the minimum lot
+  exceeds the budget the trade is refused with an explanation; the size is never rounded up.
+- `RiskLimits` are checked when an order is submitted and again when it fills: risk per trade
+  (% of equity, including commission), daily loss (% of start-of-day balance, realised plus
+  unrealised), trades per day, simultaneous positions, total lots, effective leverage, required
+  stop loss, free margin.
+- R multiple = net P&L / (loss at the initial stop + round-trip commission). A clean stop-out
+  therefore shows -1R; slippage and gaps make it worse.
+
+## Replay
+
+- A session stores its configuration, the list of user actions (each with the cursor at which it
+  happened) and the cursor. Opening it rebuilds the broker deterministically by replaying the
+  bars and actions, so results are identical after a restart.
+- Jumping backwards rebuilds the session up to that point and drops later actions.
+- Stepping one candle of timeframe X reveals M1 bars until the X candle containing the next bar
+  is complete.
+
+## Backtesting
+
+- Bars are processed one M1 bar at a time; the strategy is evaluated whenever a candle of its
+  entry timeframe closes.
+- Data from `warmupDays` before the window is loaded so indicators are warm on the first
+  evaluation; no trades are taken before `from`. Strategy state machines start fresh at `from`.
+- Open positions are closed at the last bar of the window (`END_OF_DATA`).
+- Maximum drawdown is measured on equity at every M1 close (not on the sampled curve shown in the
+  chart). Intrabar equity extremes are not captured except by the stop-out check.
+- Sharpe and Sortino use daily equity returns (last mark of each UTC day), risk-free rate 0,
+  annualised with sqrt(252); they are reported only with at least 30 days and 10 trades.
+- Results include a SHA-256 fingerprint of the M1 data, the resolved parameters and the strategy
+  version, so a run can be reproduced and identical inputs recognised.
+- Validation segments (in/out-of-sample, walk-forward) are independent backtests with fresh
+  capital on consecutive, non-overlapping windows. There is no parameter optimisation, so
+  walk-forward here evaluates stability of fixed parameters over time.

@@ -291,7 +291,7 @@ class SimulatedBroker(
         val snap = snapshot()
         limits.maxDailyLossPercent?.let { pct ->
             val dayPnl = dayRealized + snap.unrealizedPnl
-            val limit = dayStartBalance * pct / HUNDRED
+            val limit = (dayStartBalance * pct).divide(HUNDRED, mc)
             if (dayPnl.negate() >= limit) r += "Daily loss limit of ${pct.toPlainString()}% reached"
         }
         if (entry != null && bar != null) {
@@ -303,7 +303,7 @@ class SimulatedBroker(
                 val sl = req.stopLoss
                 if (sl != null && snap.equity.signum() > 0) {
                     val risk = riskAmount(req.lots, entry, sl, bar)
-                    val riskPct = risk * HUNDRED / snap.equity
+                    val riskPct = (risk * HUNDRED).divide(snap.equity, mc)
                     if (riskPct > pct) r += "Risk ${riskPct.setScale(2, RoundingMode.HALF_EVEN).toPlainString()}% of equity exceeds the maximum ${pct.toPlainString()}% per trade"
                 }
             }

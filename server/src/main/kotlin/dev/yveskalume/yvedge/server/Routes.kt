@@ -182,6 +182,17 @@ fun Application.module(ctx: AppContext) {
                 }
             }
 
+            // ---------------------------------------------------------------- strategies & backtests
+            get("/strategies") { call.respond(ctx.backtests.strategies()) }
+            get("/strategy-configs") { call.respond(ctx.backtests.configs()) }
+            post("/strategy-configs") { call.respond(ctx.backtests.saveConfig(call.receive<StrategyConfig>())) }
+            delete("/strategy-configs/{id}") { ctx.backtests.deleteConfig(call.id()); call.respond(HttpStatusCode.NoContent) }
+            get("/backtests") { call.respond(ctx.backtests.list()) }
+            post("/backtests") { call.respond(ctx.backtests.start(call.receive<BacktestRequest>())) }
+            get("/backtests/{id}") { call.respond(ctx.backtests.get(call.id())) }
+            post("/backtests/{id}/cancel") { call.respond(mapOf("cancelled" to ctx.backtests.cancel(call.id()))) }
+            delete("/backtests/{id}") { ctx.backtests.delete(call.id()); call.respond(HttpStatusCode.NoContent) }
+
             // ---------------------------------------------------------------- risk
             post("/risk/size") {
                 val req = call.receive<SizingRequest>()

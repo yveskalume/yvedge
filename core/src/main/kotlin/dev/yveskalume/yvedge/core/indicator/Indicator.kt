@@ -25,6 +25,9 @@ data class ParameterSpec(
     val min: Double,
     val max: Double,
     val integer: Boolean = true,
+    /** When non-empty the value is an index into these choices (e.g. timeframes). */
+    val choices: List<String> = emptyList(),
+    val description: String = "",
 )
 
 @Serializable

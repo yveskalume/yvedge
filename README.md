@@ -1,22 +1,69 @@
-This is a Kotlin Multiplatform project targeting Desktop (JVM).
+# YvEdge
 
-* [/shared](./shared/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-  - [commonMain](./shared/src/commonMain/kotlin) is for code that’s common for all targets.
-  - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-    For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-    the [iosMain](./shared/src/iosMain/kotlin) folder would be the right place for such calls.
-    Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./shared/src/jvmMain/kotlin)
-    folder is the appropriate location.
+A local-first trading research lab: import historical FX and gold data, chart it with
+indicators and drawings, replay the market bar by bar without seeing the future, paper trade
+with realistic costs, backtest rule-based strategies and judge them on out-of-sample data.
 
-### Running the apps
+It runs entirely on your computer as one local service. No account, no cloud, no paid API,
+no real-money trading.
 
-Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and options:
+> YvEdge is a research tool. Nothing in it is investment advice, and a profitable backtest is
+> not evidence of a future edge. See `doc/KNOWN_LIMITATIONS.md`.
 
-- Desktop app:
-  - Hot reload: `./gradlew :desktopApp:hotRun --auto`
-  - Standard run: `./gradlew :desktopApp:run`
+## Requirements
 
----
+- JDK 21 or newer on the PATH to start Gradle (Gradle downloads the exact JDK it needs).
+- Node.js 20+ and npm (only to build the web UI).
 
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
+## Run it
+
+```bash
+cd web && npm install && npm run build && cd ..
+./gradlew :server:run
+```
+
+Open <http://127.0.0.1:8787>. Data is stored in `./data/yvedge.db` (SQLite). Change the
+location with `YVEDGE_DATA=/path`, the port with `YVEDGE_PORT=9000`. The server only listens
+on 127.0.0.1 because there is no authentication.
+
+`./run.sh` does the same thing in one step.
+
+### First steps
+
+1. **Market Data**: download EUR/USD or XAU/USD M1 bid/ask candles from Dukascopy for a date
+   range you choose, or import an M1 CSV. A synthetic sample file for trying the app offline is
+   in `samples/` (clearly labelled synthetic; do not draw conclusions from it).
+2. **Workspace**: chart any timeframe from M1 to W1, add indicators, draw levels.
+3. **Market Replay**: pick a start date, step candle by candle or play, and trade with market,
+   limit and stop orders, stop loss and take profit. Sessions are saved and resumable.
+4. **Strategies / Backtesting**: configure a reference strategy, run it over a period with
+   in-sample/out-of-sample or walk-forward validation, inspect every trade.
+5. **Trading Journal**: every simulated trade is recorded; add notes, tags, screenshots and
+   whether you followed your rules. Export to CSV.
+
+## Development
+
+```bash
+./gradlew test                         # Kotlin unit and API tests
+cd web && npm test && npx tsc --noEmit # UI unit tests and type check
+cd web && npm run dev                  # UI with hot reload on :5173 (start the server too)
+./gradlew :server:installDist && (cd web && npx playwright test --trace off)  # browser E2E
+```
+
+See `AGENTS.md` for conventions and correctness rules.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| `doc/PRODUCT.md` | Product requirements |
+| `doc/ARCHITECTURE.md` | Modules, data flow, domain model, API |
+| `doc/SIMULATION.md` | Execution model and every simulation assumption |
+| `doc/DATA_SOURCES.md` | Dukascopy and CSV import, formats, terms |
+| `doc/STRATEGIES.md` | Reference strategies and their exact rules |
+| `doc/CUSTOM_INDICATORS.md` | Writing an indicator |
+| `doc/CUSTOM_STRATEGIES.md` | Writing a strategy |
+| `doc/DECISIONS.md` | Judgement calls made during implementation |
+| `doc/DEPENDENCIES.md` | Libraries, versions and licenses |
+| `doc/KNOWN_LIMITATIONS.md` | What is missing or approximated |
+| `doc/STATUS.md` | Roadmap status per phase |
