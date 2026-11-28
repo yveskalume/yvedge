@@ -68,6 +68,13 @@ data class DownloadRequest(val provider: String = "dukascopy", val symbol: Strin
 @Serializable
 data class MarketViewRequest(val view: ChartView = ChartView(), val to: Long? = null)
 
+/** A pattern detection with bar indexes resolved to times (ms, close of the bar where it became known). */
+@Serializable
+data class PatternView(
+    val type: String, val bias: String, val status: String, val detectedAt: Long, val statusAt: Long,
+    val confirmationLevel: Double?, val invalidationLevel: Double?, val explanation: String, val pointTimes: List<Long>,
+)
+
 @Serializable
 data class CoverageResponse(
     val coverage: dev.yveskalume.yvedge.server.db.Coverage,
@@ -127,6 +134,19 @@ fun Application.module(ctx: AppContext) {
                 val from = ctx.bars.timeBefore(symbol, to, need) ?: to
                 val m1 = ctx.bars.load(symbol, view.timeframe.bucketStart(from), to)
                 call.respond(Charts.build(symbol, aggregate(m1, view.timeframe), view))
+            }
+            post("/market/{symbol}/patterns") {
+                val symbol = call.symbol(ctx)
+                val req = call.receive<MarketViewRequest>()
+                val tf = req.view.timeframe
+                val to = req.to ?: ((ctx.bars.coverage(symbol).last ?: 0L) + 60_000L)
+                val from = ctx.bars.timeBefore(symbol, to, Charts.m1Needed(ChartView(tf, 400), 0)) ?: to
+                val bars = aggregate(ctx.bars.load(symbol, tf.bucketStart(from), to), tf)
+                val found = dev.yveskalume.yvedge.core.strategy.PatternDetector.detect(bars.map { it.bid })
+                call.respond(found.takeLast(40).reversed().map { d ->
+                    PatternView(d.type, d.bias.name, d.status.name, bars[d.detectedAt].time + tf.millis, bars[d.knownAt].time + tf.millis,
+                        d.confirmationLevel, d.invalidationLevel, d.explanation, d.points.map { bars[it.index].time })
+                })
             }
             delete("/market/{symbol}/bars") {
                 val symbol = call.symbol(ctx)

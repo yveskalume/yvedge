@@ -233,3 +233,8 @@ export const assistantApi = {
   evaluate: (replayId: string, strategyId: string, params: Record<string, number>) =>
     request<AssistantResponse>('POST', `/replays/${replayId}/assistant`, { strategyId, params }),
 }
+
+export interface PatternView { type: string; bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL'; status: 'DEVELOPING' | 'CONFIRMED' | 'INVALIDATED'; detectedAt: number; statusAt: number; confirmationLevel: number | null; invalidationLevel: number | null; explanation: string; pointTimes: number[] }
+export const patternApi = {
+  list: (symbol: string, timeframe: Timeframe, to?: number) => request<PatternView[]>('POST', `/market/${symbol}/patterns`, { view: { timeframe, indicators: [] }, to }),
+}

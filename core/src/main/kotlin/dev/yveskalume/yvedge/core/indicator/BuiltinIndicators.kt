@@ -147,6 +147,7 @@ object IndicatorRegistry {
         RsiIndicator, StochasticIndicator, RocIndicator, CciIndicator, WilliamsRIndicator,
         AtrIndicator, BollingerIndicator, KeltnerIndicator, DonchianIndicator,
         ObvIndicator, VwapIndicator, dev.yveskalume.yvedge.core.strategy.MarketStructureIndicator,
+        dev.yveskalume.yvedge.core.strategy.PatternIndicator,
     )
     private val custom = mutableListOf<Indicator>()
 

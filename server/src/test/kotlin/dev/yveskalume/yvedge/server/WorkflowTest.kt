@@ -203,6 +203,12 @@ class WorkflowTest {
             val (_, list) = json("GET", "/api/backtests")
             assertEquals(metrics["netProfit"], (list as JsonArray)[0].jsonObject["summary"]!!.jsonObject["netProfit"])
 
+            // Pattern list for the workspace.
+            val (pStatus, patterns) = json("POST", "/api/market/EURUSD/patterns", """{"view":{"timeframe":"M15"}}""")
+            assertEquals(HttpStatusCode.OK, pStatus, patterns.toString())
+            assertTrue((patterns as JsonArray).isNotEmpty())
+            assertTrue(patterns.all { it.jsonObject["explanation"]!!.jsonPrimitive.content.isNotEmpty() })
+
             // Strategy assistant in replay: evaluates only revealed candles.
             val (_, replay) = json("POST", "/api/replays", """{"symbol":"EURUSD","startTime":${day0 + 5 * 86_400_000L},"historyDays":3}""")
             val rid = replay.str("id")

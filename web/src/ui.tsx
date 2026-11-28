@@ -64,11 +64,11 @@ export function Panel({ title, actions, children, className = '', bodyClass = ''
       {title !== undefined && (
         <header className="flex items-center gap-2 px-2.5 h-8 border-b border-line shrink-0">
           {collapsible && (
-            <button className="btn btn-ghost btn-icon h-5! w-5!" onClick={() => setOpen(!open)} aria-label={open ? 'Collapse' : 'Expand'}>
+            <button className="btn btn-ghost btn-icon h-5! w-5!" onClick={() => setOpen(!open)} aria-label={open ? 'Collapse' : 'Expand'} aria-expanded={open}>
               {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             </button>
           )}
-          <h2 className="section-title flex-1 truncate">{title}</h2>
+          <h2 className={`section-title flex-1 truncate ${collapsible ? 'cursor-pointer select-none' : ''}`} onClick={collapsible ? () => setOpen(!open) : undefined}>{title}</h2>
           {actions}
         </header>
       )}

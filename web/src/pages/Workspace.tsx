@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronsDown, ChevronsUp, PanelRightClose, PanelRightOpen } from 'lucide-react'
-import { api, type ChartData, type Timeframe } from '../api'
+import { api, patternApi, type ChartData, type Timeframe } from '../api'
 import { ChartArea, DEFAULT_INDICATORS, InstrumentSelect, TimeframeSelect, type IndicatorConfig } from '../chart/ChartArea'
 import type { TradeMarker } from '../chart/Chart'
 import { formatDateTime, formatMoney, formatPrice, signClass, zonedLocalToMs } from '../format'
@@ -103,8 +103,11 @@ export function Workspace({ navigate }: { navigate: (page: string) => void }) {
               <div className="p-2.5 text-muted leading-relaxed flex flex-col gap-2">
                 <div>Add the "Market structure" indicator to label confirmed swings (HH, HL, LH, LL), Break of Structure, Change of Character and support/resistance zones on the chart.</div>
                 <button className="btn self-start" onClick={() => setIndicators(c => c.some(x => x.id === 'structure') ? c : [...c, { id: 'structure', params: {}, key: 'structure' }])}>Add market structure</button>
-                <div>Live trading signals and chart pattern detection are not implemented yet (Phase 4/5, see doc/KNOWN_LIMITATIONS.md).</div>
+                <div>Live trading signals are not implemented yet (Phase 5). The strategy assistant in Market Replay explains a strategy's rules candle by candle.</div>
               </div>
+            </Panel>
+            <Panel title={`Recent patterns (${tf})`} collapsible defaultOpen={false}>
+              <PatternList symbol={symbol} tf={tf} to={to} precision={inst?.pricePrecision ?? 5} onShow={() => setIndicators(c => c.some(x => x.id === 'patterns') ? c : [...c, { id: 'patterns', params: {}, key: 'patterns' }])} />
             </Panel>
             <Panel title="Position size calculator" collapsible>
               <PositionSizer symbol={symbol} defaultEntry={last?.close} />
@@ -185,5 +188,32 @@ function BottomTabs({ symbol, trades, navigate }: { symbol: string; trades: impo
         {tab === 'tester' && <Empty title="Strategy tester">Configure and run backtests on the Backtesting page.<button className="btn mt-2 mx-auto" onClick={() => navigate('backtest')}>Open Backtesting</button></Empty>}
       </div>
     </>
+  )
+}
+
+function PatternList({ symbol, tf, to, precision, onShow }: { symbol: string; tf: Timeframe; to?: number; precision: number; onShow: () => void }) {
+  const { settings } = useApp()
+  const list = useAsync(() => patternApi.list(symbol, tf, to), [symbol, tf, to])
+  if (list.loading && !list.data) return <div className="h-16"><Loading /></div>
+  if (list.error) return <div className="p-2"><ErrorBox message={list.error} /></div>
+  const items = list.data ?? []
+  return (
+    <div className="flex flex-col">
+      <div className="p-2 flex items-center gap-2 border-b border-line">
+        <span className="label flex-1">Rule-based and descriptive; no success probability is implied.</span>
+        <button className="btn" onClick={onShow}>Show on chart</button>
+      </div>
+      {items.length === 0 ? <div className="p-2.5 text-muted">No patterns in the last 400 candles.</div> : items.slice(0, 12).map((p, i) => (
+        <div key={i} className="px-2.5 py-1.5 border-b border-line last:border-0" title={p.explanation}>
+          <div className="flex items-center gap-2">
+            <span className={`font-medium ${p.bias === 'BULLISH' ? 'up' : p.bias === 'BEARISH' ? 'down' : ''}`}>{p.type}</span>
+            <span className={`label ${p.status === 'CONFIRMED' ? '' : p.status === 'INVALIDATED' ? 'line-through' : 'warn'}`}>{p.status.toLowerCase()}</span>
+            <span className="label ml-auto num">{formatDateTime(p.statusAt, settings.timeZone)}</span>
+          </div>
+          <div className="text-muted text-[11.5px] leading-snug">{p.explanation}</div>
+          {p.confirmationLevel !== null && <div className="label num">confirm {p.confirmationLevel.toFixed(precision)} · invalidate {p.invalidationLevel?.toFixed(precision) ?? '-'}</div>}
+        </div>
+      ))}
+    </div>
   )
 }
