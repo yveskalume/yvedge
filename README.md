@@ -33,7 +33,7 @@ on 127.0.0.1 because there is no authentication.
 1. **Market Data**: download EUR/USD or XAU/USD M1 bid/ask candles from Dukascopy for a date
    range you choose, or import an M1 CSV. A synthetic sample file for trying the app offline is
    in `samples/` (clearly labelled synthetic; do not draw conclusions from it).
-2. **Workspace**: chart any timeframe from M1 to W1, add indicators (17 including market
+2. **Workspace**: chart any timeframe from M1 to W1, add indicators (19 including market
    structure and pattern detection), draw levels.
 3. **Market Replay**: pick a start date, step candle by candle or play, and trade with market,
    limit and stop orders, stop loss and take profit. A strategy assistant explains what a chosen

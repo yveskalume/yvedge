@@ -74,4 +74,6 @@ Run `./gradlew test` and `cd web && npm test && npx tsc --noEmit` before every c
   release built for Java 21).
 - `server/src/test/.../WorkflowTest.kt` covers import -> replay -> trade -> journal and
   import -> strategy -> backtest -> inspect -> metrics over HTTP.
-- `web/e2e/workflow.spec.ts` covers the same vertical slice in a real browser.
+- `web/e2e/workflow.spec.ts` (replay -> trade -> journal) and `web/e2e/backtest.spec.ts`
+  (strategy config -> backtest -> inspect -> validation) run in a real browser against one
+  server and data directory, so each spec uses its own date range.
