@@ -2,13 +2,6 @@ rootProject.name = "YvEdge"
 
 pluginManagement {
     repositories {
-        google {
-            mavenContent {
-                includeGroupAndSubgroups("androidx")
-                includeGroupAndSubgroups("com.android")
-                includeGroupAndSubgroups("com.google")
-            }
-        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -16,13 +9,6 @@ pluginManagement {
 
 dependencyResolutionManagement {
     repositories {
-        google {
-            mavenContent {
-                includeGroupAndSubgroups("androidx")
-                includeGroupAndSubgroups("com.android")
-                includeGroupAndSubgroups("com.google")
-            }
-        }
         mavenCentral()
     }
 }
@@ -31,5 +17,7 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
-include(":desktopApp")
-include(":shared")
+// core: pure trading domain (no Ktor, no SQLite, no UI).
+// server: Ktor HTTP API, SQLite persistence, data providers; serves the compiled web UI.
+include(":core")
+include(":server")
