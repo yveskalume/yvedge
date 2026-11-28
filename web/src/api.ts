@@ -33,7 +33,11 @@ export interface IndicatorMetadata {
   requiredData: string; placement: 'OVERLAY' | 'PANE'; referenceLevels: number[]
 }
 export interface IndicatorRequest { id: string; params: Record<string, number>; key?: string }
-export interface IndicatorSeries { key: string; metadata: IndicatorMetadata; params: Record<string, number>; outputs: Record<string, (number | null)[]> }
+export interface IndicatorSeries {
+  key: string; metadata: IndicatorMetadata; params: Record<string, number>; outputs: Record<string, (number | null)[]>
+  annotations: { time: number; price: number; text: string; position: 'ABOVE' | 'BELOW'; color: string }[]
+  segments: { from: number; to: number; price: number; priceTo: number | null; label: string; color: string }[]
+}
 
 export interface ChartBar { time: number; open: number; high: number; low: number; close: number; volume: number; complete: boolean; hasAsk: boolean }
 export interface ChartData { symbol: string; timeframe: Timeframe; bars: ChartBar[]; indicators: IndicatorSeries[]; truncated: boolean }

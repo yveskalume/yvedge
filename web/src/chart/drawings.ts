@@ -63,7 +63,10 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
   detached() { this.chart = null; this.series = null; this.requestUpdate = null }
 
+  private overlays: Drawing[] = []
   set(drawings: Drawing[], preview: Drawing | null) { this.drawings = drawings; this.preview = preview; this.requestUpdate?.() }
+  /** Indicator-generated shapes (structure levels, zones); drawn below user drawings and never hit-tested. */
+  setOverlays(shapes: Drawing[]) { this.overlays = shapes; this.requestUpdate?.() }
   setMapper(mapper: TimeMapper, precision: number, pipSize: number) { this.mapper = mapper; this.precision = precision; this.pipSize = pipSize; this.requestUpdate?.() }
 
   private projector(): Projected | null {
@@ -94,7 +97,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
         if (!pr) return
         target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
           const colors = cssColors()
-          const all = self.preview ? [...self.drawings, self.preview] : self.drawings
+          const all = [...self.overlays, ...self.drawings, ...(self.preview ? [self.preview] : [])]
           for (const d of all) drawShape(ctx, d, pr, mediaSize.width, mediaSize.height, colors, self.precision, self.pipSize, d === self.preview)
         })
       },

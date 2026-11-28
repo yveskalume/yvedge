@@ -143,7 +143,10 @@ object MacdIndicator : Indicator {
 
 object IndicatorRegistry {
     private val builtins: List<Indicator> = listOf(
-        SmaIndicator, EmaIndicator, WmaIndicator, RsiIndicator, AtrIndicator, BollingerIndicator, MacdIndicator,
+        SmaIndicator, EmaIndicator, WmaIndicator, MacdIndicator, AdxIndicator, SupertrendIndicator,
+        RsiIndicator, StochasticIndicator, RocIndicator, CciIndicator, WilliamsRIndicator,
+        AtrIndicator, BollingerIndicator, KeltnerIndicator, DonchianIndicator,
+        ObvIndicator, VwapIndicator, dev.yveskalume.yvedge.core.strategy.MarketStructureIndicator,
     )
     private val custom = mutableListOf<Indicator>()
 

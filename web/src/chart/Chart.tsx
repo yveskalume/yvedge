@@ -208,6 +208,7 @@ export function Chart(props: ChartProps) {
     for (const r of refLines.current) { try { r.series.removePriceLine(r.line) } catch { /* series removed */ } }
     refLines.current = []
     for (const ind of props.indicators) {
+      if (ind.metadata.outputs.length === 0) continue
       const first = indicatorSeries.current.get(`${ind.key}:${ind.metadata.outputs[0].key}:${paneOf.get(ind.key) ?? 0}`)
       if (!first) continue
       for (const lv of ind.metadata.referenceLevels) {
@@ -248,9 +249,14 @@ export function Chart(props: ChartProps) {
         return marker
       })
       .filter((x): x is SeriesMarker<Time> => x !== null)
-      .sort((a, b) => (a.time as number) - (b.time as number))
+    for (const ind of props.indicators) {
+      for (const a of ind.annotations ?? []) {
+        markers.push({ time: toChartTime(a.time, props.timeZone) as UTCTimestamp, position: a.position === 'ABOVE' ? 'aboveBar' : 'belowBar', shape: a.text === 'BOS' || a.text === 'CHoCH' ? 'square' : 'circle', size: 0.4, color: a.color, text: a.text })
+      }
+    }
+    markers.sort((a, b) => (a.time as number) - (b.time as number))
     m.setMarkers(markers)
-  }, [props.markers, props.bars, props.timeZone, props.timeframe])
+  }, [props.markers, props.bars, props.timeZone, props.timeframe, props.indicators])
 
   useEffect(() => {
     const main = mainRef.current
@@ -266,6 +272,18 @@ export function Chart(props: ChartProps) {
     if (props.tool === 'cursor' || props.tool === 'remove') pending.current = []
     primitive.current.set(props.drawings ?? [], null)
   }, [props.tool, props.drawings])
+
+  useEffect(() => {
+    const shapes: Drawing[] = []
+    for (const ind of props.indicators) {
+      for (const sg of ind.segments ?? []) {
+        shapes.push(sg.priceTo === null
+          ? { id: '', kind: 'trend', points: [{ time: sg.from, price: sg.price }, { time: sg.to, price: sg.price }], color: sg.color, text: sg.label }
+          : { id: '', kind: 'rect', points: [{ time: sg.from, price: sg.price }, { time: sg.to, price: sg.priceTo }], color: sg.color, text: sg.label })
+      }
+    }
+    primitive.current.setOverlays(shapes)
+  }, [props.indicators])
 
   return <div ref={container} className="w-full h-full" style={{ cursor: props.tool && props.tool !== 'cursor' ? 'crosshair' : undefined }} />
 }

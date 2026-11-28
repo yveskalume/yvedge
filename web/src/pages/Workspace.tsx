@@ -100,7 +100,11 @@ export function Workspace({ navigate }: { navigate: (page: string) => void }) {
               </div>
             </Panel>
             <Panel title="Market structure and signals" collapsible defaultOpen={false}>
-              <div className="p-2.5 text-muted leading-relaxed">Market structure detection (swings, BOS, CHoCH) and live signals are not implemented yet. They are planned for Phase 4 and 5 and are listed in doc/KNOWN_LIMITATIONS.md.</div>
+              <div className="p-2.5 text-muted leading-relaxed flex flex-col gap-2">
+                <div>Add the "Market structure" indicator to label confirmed swings (HH, HL, LH, LL), Break of Structure, Change of Character and support/resistance zones on the chart.</div>
+                <button className="btn self-start" onClick={() => setIndicators(c => c.some(x => x.id === 'structure') ? c : [...c, { id: 'structure', params: {}, key: 'structure' }])}>Add market structure</button>
+                <div>Live trading signals and chart pattern detection are not implemented yet (Phase 4/5, see doc/KNOWN_LIMITATIONS.md).</div>
+              </div>
             </Panel>
             <Panel title="Position size calculator" collapsible>
               <PositionSizer symbol={symbol} defaultEntry={last?.close} />

@@ -27,7 +27,15 @@ data class IndicatorSeries(
     val metadata: IndicatorMetadata,
     val params: Map<String, Double>,
     val outputs: Map<String, List<Double?>>,
+    val annotations: List<TimedAnnotation> = emptyList(),
+    val segments: List<TimedSegment> = emptyList(),
 )
+
+@Serializable
+data class TimedAnnotation(val time: Long, val price: Double, val text: String, val position: String, val color: String)
+
+@Serializable
+data class TimedSegment(val from: Long, val to: Long, val price: Double, val priceTo: Double?, val label: String, val color: String)
 
 @Serializable
 data class ChartView(val timeframe: Timeframe = Timeframe.M15, val limit: Int = 1500, val indicators: List<IndicatorRequest> = emptyList())
@@ -60,6 +68,10 @@ object Charts {
                 metadata = ind.metadata,
                 params = params,
                 outputs = result.outputs.mapValues { (_, v) -> v.subList(from, v.size) },
+                annotations = result.annotations.filter { it.index >= from && it.index < bars.size }
+                    .map { TimedAnnotation(bars[it.index].time, it.price, it.text, it.position.name, it.color) },
+                segments = result.segments.filter { it.toIndex >= from && it.toIndex < bars.size }
+                    .map { TimedSegment(bars[maxOf(it.fromIndex, from)].time, bars[it.toIndex].time, it.price, it.priceTo, it.label, it.color) },
             )
         }
         val out = bars.subList(from, bars.size).map {

@@ -113,3 +113,40 @@ class StrategyTest {
 }
 
 private operator fun DoubleArray.component4() = this[3]
+
+class MarketStructureIndicatorTest {
+    private fun c(i: Int, h: Double, l: Double, close: Double) = Candle(i * 60_000L, (h + l) / 2, h, l, close)
+
+    @Test
+    fun `labels swings and classifies BOS and CHoCH`() {
+        // Highs: 2 (H) ... 3 (HH); lows 1 (L) ... 1.5 (HL); then a close above 3 (BOS up), then a close below 1.5 (CHoCH down).
+        val bars = listOf(
+            c(0, 1.6, 1.4, 1.5), c(1, 1.8, 1.5, 1.7), c(2, 2.0, 1.6, 1.8), c(3, 1.7, 1.2, 1.3), c(4, 1.5, 1.0, 1.2),
+            c(5, 1.8, 1.3, 1.7), c(6, 2.5, 1.7, 2.4), c(7, 3.0, 2.3, 2.6), c(8, 2.6, 1.8, 2.0), c(9, 2.0, 1.5, 1.7),
+            c(10, 2.4, 1.7, 2.3), c(11, 2.9, 2.2, 2.8), c(12, 3.4, 2.8, 3.3), c(13, 3.2, 2.0, 2.1), c(14, 2.2, 1.2, 1.3),
+            c(15, 1.6, 1.1, 1.4),
+        )
+        val r = MarketStructureIndicator.compute(bars, mapOf("left" to 1.0, "right" to 1.0, "minTouches" to 5.0))
+        val labels = r.annotations.map { "${it.index}:${it.text}" }
+        assertTrue(labels.containsAll(listOf("2:H", "4:L", "7:HH", "9:HL")), labels.toString())
+        val bos = r.annotations.filter { it.text == "BOS" }
+        // Bar 6 closes at 2.4 above the first swing high (2.0); bar 12 closes above the 3.0 higher high.
+        assertEquals(listOf(6 to 2.0, 12 to 3.0), bos.map { it.index to it.price })
+        val choch = r.annotations.first { it.text == "CHoCH" }
+        assertEquals(14, choch.index)     // first close below the 1.5 higher low after an up break
+        assertEquals(1.5, choch.price)
+        // Swing labels are only known after their confirmation bar.
+        assertTrue(r.annotations.filter { it.text in setOf("H", "L", "HH", "HL", "LH", "LL") }.all { it.knownAt == it.index + 1 })
+    }
+
+    @Test
+    fun `annotations known by a bar do not change when later candles change`() {
+        val bars = dev.yveskalume.yvedge.core.randomWalk(600, seed = 9).map { it.bid }
+        val full = MarketStructureIndicator.compute(bars, emptyMap())
+        for (cut in listOf(100, 300, 599)) {
+            val prefix = MarketStructureIndicator.compute(bars.take(cut + 1), emptyMap())
+            assertEquals(full.annotations.filter { it.knownAt <= cut }, prefix.annotations, "cut $cut")
+            assertEquals(full.segments.filter { it.priceTo == null && it.knownAt <= cut }, prefix.segments.filter { it.priceTo == null })
+        }
+    }
+}

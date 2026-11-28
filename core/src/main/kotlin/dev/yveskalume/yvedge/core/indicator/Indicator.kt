@@ -60,7 +60,25 @@ data class IndicatorResult(
     val outputs: Map<String, List<Double?>>,
     /** Number of leading candles for which values are not yet valid. */
     val warmup: Int,
+    /** Labels attached to candles (e.g. swing labels, BOS/CHoCH). */
+    val annotations: List<Annotation> = emptyList(),
+    /** Horizontal levels or zones spanning candles (e.g. broken structure levels, S/R zones). */
+    val segments: List<LevelSegment> = emptyList(),
 )
+
+@Serializable
+enum class AnnotationPosition { ABOVE, BELOW }
+
+/**
+ * A label drawn at candle [index]. [knownAt] is the candle index at whose close the label became
+ * known (e.g. a swing is drawn on the pivot bar but only known after its confirmation bars).
+ */
+@Serializable
+data class Annotation(val index: Int, val knownAt: Int, val price: Double, val text: String, val position: AnnotationPosition, val color: String)
+
+/** A level from candle [fromIndex] to [toIndex]; a zone when [priceTo] is set. Known at [knownAt]. */
+@Serializable
+data class LevelSegment(val fromIndex: Int, val toIndex: Int, val knownAt: Int, val price: Double, val priceTo: Double? = null, val label: String, val color: String)
 
 /**
  * Custom indicators implement this interface (see doc/CUSTOM_INDICATORS.md).

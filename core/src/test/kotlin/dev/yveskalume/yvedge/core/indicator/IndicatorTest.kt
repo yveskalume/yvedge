@@ -60,15 +60,18 @@ class IndicatorTest {
     @Test
     fun `warm-up values are null and declared warm-up matches`() {
         val data = randomWalk(200).map { it.bid }
-        for (ind in IndicatorRegistry.all) {
+        for (ind in IndicatorRegistry.all.filter { it.metadata.outputs.isNotEmpty() }) {
             val params = emptyMap<String, Double>()
             val result = ind.compute(data, params)
             val w = ind.warmup(params)
             assertEquals(w, result.warmup, ind.metadata.id)
-            for ((key, values) in result.outputs) {
-                assertEquals(data.size, values.size)
-                assertTrue(values.take(w).all { it == null } || ind.metadata.id == "macd", "${ind.metadata.id}.$key has values during warm-up")
-                assertTrue(values.drop(w + 1).all { it != null }, "${ind.metadata.id}.$key missing values after warm-up")
+            result.outputs.values.forEach { assertEquals(data.size, it.size) }
+            // The primary output is undefined during warm-up (secondary outputs such as +DI may start earlier).
+            val primary = result.outputs.getValue(ind.metadata.outputs.first().key)
+            assertTrue(primary.take(w).all { it == null } || ind.metadata.id == "macd", "${ind.metadata.id} has values during warm-up")
+            // After warm-up every bar has a value (Supertrend shows exactly one of its two lines).
+            for (i in w + 1 until data.size) {
+                assertTrue(result.outputs.values.any { it[i] != null }, "${ind.metadata.id} has no value at $i after warm-up")
             }
         }
     }
