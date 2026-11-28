@@ -48,8 +48,8 @@ data class PatternDetection(
 
 /**
  * Rule-based pattern detection. Implemented: bullish/bearish engulfing, hammer, shooting star,
- * doji, double top and double bottom. Not implemented yet: triple tops/bottoms, head and
- * shoulders, triangles, flags, wedges and rectangles (see doc/KNOWN_LIMITATIONS.md).
+ * doji, double and triple tops/bottoms, head and shoulders and its inverse. Not implemented yet:
+ * triangles, flags, wedges and rectangles (see doc/KNOWN_LIMITATIONS.md).
  *
  * Candlestick patterns only count candles whose range is at least `minRangeAtr` x ATR(14) so tiny
  * candles do not produce noise. Double tops/bottoms use confirmed swings (see [MarketStructure]).
@@ -99,6 +99,8 @@ object PatternDetector {
         }
         out += doubles(c, atr, p, top = true)
         out += doubles(c, atr, p, top = false)
+        out += threePeaks(c, atr, p, top = true)
+        out += threePeaks(c, atr, p, top = false)
         return out.sortedBy { it.detectedAt }
     }
 
@@ -167,11 +169,90 @@ object PatternDetector {
     }
 }
 
+/**
+ * Triple top / head and shoulders (and their bullish mirrors) from three consecutive confirmed
+ * swing highs P1, P2, P3 with the deepest swing low between each pair (T1, T2):
+ * - Triple top: all three peaks within `peakToleranceAtr` x ATR; neckline = the lower trough
+ *   (horizontal).
+ * - Head and shoulders: P2 above both shoulders by at least 0.5 ATR, shoulders within 2 x
+ *   `peakToleranceAtr` x ATR of each other; neckline = the line through T1 and T2.
+ * Both need troughs at least `minNecklineDepthAtr` x ATR below the lower shoulder/peak. Developing
+ * once P3 is confirmed; confirmed by a close beyond the neckline; invalidated by a close beyond the
+ * highest peak first.
+ */
+private fun threePeaks(c: List<Candle>, atr: List<Double?>, p: PatternDetector.Params, top: Boolean): List<PatternDetection> {
+    val sw = MarketStructure.swings(c, p.swingLeft, p.swingRight)
+    val peaks = sw.filter { it.type == if (top) SwingType.HIGH else SwingType.LOW }
+    val troughs = sw.filter { it.type == if (top) SwingType.LOW else SwingType.HIGH }
+    val s = if (top) 1.0 else -1.0
+    val out = mutableListOf<PatternDetection>()
+    var lastUsed = -1
+    for (j in 2 until peaks.size) {
+        val (p1, p2, p3) = Triple(peaks[j - 2], peaks[j - 1], peaks[j])
+        if (p1.index <= lastUsed) continue
+        val a = atr[p3.index] ?: continue
+        if (p3.index - p1.index > 2 * p.maxBarsBetween || p2.index - p1.index < p.minBarsBetween || p3.index - p2.index < p.minBarsBetween) continue
+        val t1 = troughs.filter { it.index > p1.index && it.index < p2.index }.minByOrNull { s * it.price } ?: continue
+        val t2 = troughs.filter { it.index > p2.index && it.index < p3.index }.minByOrNull { s * it.price } ?: continue
+        val m = listOf(p1, p2, p3).map { s * it.price }
+        val tol = p.peakToleranceAtr * a
+        val isTriple = m.max() - m.min() <= tol
+        val isHs = !isTriple && m[1] - maxOf(m[0], m[2]) >= 0.5 * a && kotlin.math.abs(m[0] - m[2]) <= 2 * tol
+        if (!isTriple && !isHs) continue
+        val lowestShoulder = minOf(m[0], m[2])
+        if (lowestShoulder - maxOf(s * t1.price, s * t2.price) < p.minNecklineDepthAtr * a) continue
+        // Neckline value at bar t (mirrored space).
+        val neck: (Int) -> Double = if (isTriple) { _ -> minOf(s * t1.price, s * t2.price) } else { t ->
+            s * t1.price + (s * t2.price - s * t1.price) * (t - t1.index).toDouble() / (t2.index - t1.index)
+        }
+        val extreme = m.max()
+        var status = PatternStatus.DEVELOPING
+        var knownAt = p3.confirmedAt
+        for (t in p3.confirmedAt + 1 until c.size) {
+            val close = s * c[t].close
+            if (close < neck(t)) { status = PatternStatus.CONFIRMED; knownAt = t; break }
+            if (close > extreme) { status = PatternStatus.INVALIDATED; knownAt = t; break }
+        }
+        val name = when {
+            isTriple && top -> "Triple top"; isTriple -> "Triple bottom"
+            top -> "Head and shoulders"; else -> "Inverse head and shoulders"
+        }
+        val confirmLevel = s * neck(if (status == PatternStatus.DEVELOPING) c.lastIndex else knownAt)
+        out += PatternDetection(
+            type = name,
+            bias = if (top) Bias.BEARISH else Bias.BULLISH,
+            points = listOf(
+                PatternPoint(p1.index, p1.price, if (isTriple) "1" else "LS"), PatternPoint(t1.index, t1.price, "T1"),
+                PatternPoint(p2.index, p2.price, if (isTriple) "2" else "H"), PatternPoint(t2.index, t2.price, "T2"),
+                PatternPoint(p3.index, p3.price, if (isTriple) "3" else "RS"),
+            ),
+            startIndex = p1.index,
+            endIndex = if (status == PatternStatus.DEVELOPING) c.lastIndex else knownAt,
+            confirmationLevel = confirmLevel,
+            invalidationLevel = s * extreme,
+            status = status,
+            detectedAt = p3.confirmedAt,
+            knownAt = knownAt,
+            explanation = "%s: peaks %.5f / %.5f / %.5f, neckline %s. %s".format(
+                name, p1.price, p2.price, p3.price,
+                if (isTriple) "%.5f (horizontal)".format(confirmLevel) else "through %.5f and %.5f".format(t1.price, t2.price),
+                when (status) {
+                    PatternStatus.DEVELOPING -> "Waiting for a close beyond the neckline."
+                    PatternStatus.CONFIRMED -> "Confirmed by a close beyond the neckline."
+                    PatternStatus.INVALIDATED -> "Invalidated: price closed beyond the highest peak first."
+                },
+            ),
+        )
+        lastUsed = p3.index
+    }
+    return out
+}
+
 object PatternIndicator : Indicator {
     override val metadata = IndicatorMetadata(
         id = "patterns",
         name = "Chart patterns",
-        description = "Engulfing, hammer, shooting star and doji candles (range >= 0.5 ATR) and double tops/bottoms from confirmed swings, with their status. Descriptive only: no probability of success is implied.",
+        description = "Engulfing, hammer, shooting star and doji candles (range >= 0.5 ATR); double/triple tops and bottoms and (inverse) head and shoulders from confirmed swings, with their status. Descriptive only: no probability of success is implied.",
         parameters = listOf(
             ParameterSpec("candles", "Show candlestick patterns (1 = yes)", 1.0, 0.0, 1.0),
             ParameterSpec("swingLeft", "Swing bars left", 5.0, 1.0, 50.0),
@@ -196,8 +277,11 @@ object PatternIndicator : Indicator {
                 val short = when (d.type) { "Bullish engulfing" -> "BuE"; "Bearish engulfing" -> "BeE"; "Hammer" -> "Ham"; "Shooting star" -> "SS"; else -> "Doji" }
                 annotations += Annotation(d.startIndex, d.knownAt, d.points[0].price, short, if (d.bias == Bias.BEARISH) AnnotationPosition.ABOVE else AnnotationPosition.BELOW, color)
             } else {
-                val top = d.type == "Double top"
-                val tag = if (top) "DT" else "DB"
+                val top = d.bias == Bias.BEARISH
+                val tag = when (d.type) {
+                    "Double top" -> "DT"; "Double bottom" -> "DB"; "Triple top" -> "TT"; "Triple bottom" -> "TB"
+                    "Head and shoulders" -> "H&S"; else -> "iH&S"
+                }
                 val peak = d.points.last()
                 annotations += Annotation(peak.index, d.detectedAt, peak.price, tag, if (top) AnnotationPosition.ABOVE else AnnotationPosition.BELOW, color)
                 if (d.status != PatternStatus.DEVELOPING) {

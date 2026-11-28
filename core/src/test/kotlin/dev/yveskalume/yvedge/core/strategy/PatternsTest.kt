@@ -54,6 +54,40 @@ class PatternsTest {
         assertEquals(PatternStatus.DEVELOPING, prefix.status)
     }
 
+    private fun path(closes: List<Double>) = closes.mapIndexed { i, x -> Candle(i * 60_000L, x - 0.05, x + 0.1, x - 0.1, x) }
+
+    @Test
+    fun `head and shoulders confirms on a close below the sloped neckline`() {
+        val closes = mutableListOf<Double>()
+        repeat(15) { closes += 10.0 + it * 0.1 }                          // 0-14 rise
+        closes += listOf(11.8, 12.2, 11.8, 11.3)                          // 15-18 left shoulder at 16 (12.2)
+        closes += listOf(10.8, 10.4, 10.8, 11.3)                          // 19-22 trough T1 at 20 (10.4)
+        closes += listOf(12.0, 12.8, 13.4, 12.8, 12.0)                    // 23-27 head at 25 (13.4)
+        closes += listOf(11.3, 10.6, 11.2, 11.7)                          // 28-31 trough T2 at 29 (10.6)
+        closes += listOf(12.1, 12.25, 12.1, 11.6, 11.0)                   // 32-36 right shoulder at 33 (12.25)
+        closes += listOf(10.2, 9.8, 9.5)                                  // 37-39 break
+        val p = PatternDetector.Params(swingLeft = 2, swingRight = 2, minNecklineDepthAtr = 0.5, peakToleranceAtr = 1.0)
+        val hs = PatternDetector.detect(path(closes), p).single { it.type == "Head and shoulders" }
+        assertEquals(listOf(16, 20, 25, 29, 33), hs.points.map { it.index })
+        assertEquals(PatternStatus.CONFIRMED, hs.status)
+        // Neckline through 10.3 (bar 20 low) and 10.5 (bar 29 low), evaluated at the break bar.
+        val expected = 10.3 + (10.5 - 10.3) * (hs.knownAt - 20) / 9.0
+        assertEquals(expected, hs.confirmationLevel!!, 1e-9)
+        assertTrue(path(closes)[hs.knownAt].close < expected)
+        assertEquals(13.5, hs.invalidationLevel!!, 1e-9)
+    }
+
+    @Test
+    fun `triple bottom is the mirror of a triple top`() {
+        val closes = mutableListOf<Double>()
+        repeat(15) { closes += 14.0 - it * 0.1 }
+        closes += listOf(12.2, 11.8, 12.2, 12.7, 13.2, 13.6, 13.2, 12.7, 12.2, 11.85, 12.2, 12.7, 13.2, 13.5, 13.2, 12.7, 12.2, 11.82, 12.2, 12.8, 13.4, 14.0, 14.5)
+        val p = PatternDetector.Params(swingLeft = 2, swingRight = 2, minNecklineDepthAtr = 0.5, peakToleranceAtr = 1.0)
+        val tb = PatternDetector.detect(path(closes), p).single { it.type == "Triple bottom" }
+        assertEquals(Bias.BULLISH, tb.bias)
+        assertEquals(PatternStatus.CONFIRMED, tb.status)
+    }
+
     @Test
     fun `detections never depend on later candles`() {
         val bars = randomWalk(800, seed = 21, step = 0.0012).map { it.bid }

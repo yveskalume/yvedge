@@ -5,9 +5,8 @@ matters.
 
 ## Not implemented yet
 
-- **Phase 4 remainder**: chart patterns other than engulfing, hammer, shooting star, doji and
-  double top/bottom (triple tops/bottoms, head and shoulders, triangles, flags, wedges,
-  rectangles); journal analytics per tag or mistake type; multi-parameter (grid) sensitivity.
+- **Phase 4 remainder**: triangle, flag, wedge and rectangle pattern detection; multi-parameter
+  (grid) sensitivity.
 - Visual strategy builder: no pattern conditions yet, no trailing stops, one position at a time.
 - **Phase 5**: live market data, broker adapters (cTrader, OANDA, MT5), market scanner, signal
   notifications (desktop, Telegram), live paper trading, economic calendar and news filter.

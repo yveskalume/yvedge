@@ -16,7 +16,7 @@ export function Journal() {
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'exit', desc: true })
   const [selected, setSelected] = useState<string | null>(null)
-  const [view, setView] = usePersistentState<'list' | 'calendar'>('journal.view', 'list')
+  const [view, setView] = usePersistentState<'list' | 'calendar' | 'analysis'>('journal.view', 'list')
 
   const filtered = useMemo(() => {
     const text = q.trim().toLowerCase()
@@ -74,11 +74,12 @@ export function Journal() {
           <span title="Trades marked as not following the strategy rules">Rule breaks <span className="num">{summary.broken}</span> (net <span className={`num ${signClass(summary.brokenNet)}`}>{summary.brokenNet.toFixed(2)}</span>)</span>
         </div>
         <Panel className="flex-1" bodyClass="flex flex-col min-h-0">
-          <Tabs value={view} onChange={setView} tabs={[{ id: 'list', label: 'Trades' }, { id: 'calendar', label: 'Calendar' }]} />
+          <Tabs value={view} onChange={setView} tabs={[{ id: 'list', label: 'Trades' }, { id: 'calendar', label: 'Calendar' }, { id: 'analysis', label: 'Analysis' }]} />
           <div className="flex-1 min-h-0 overflow-auto">
             {trades.loading && !trades.data ? <Loading /> : trades.error ? <div className="p-2"><ErrorBox message={trades.error} onRetry={trades.reload} /></div>
               : filtered.length === 0 ? <Empty title="No trades match">Trades are recorded automatically from Market Replay and backtests.</Empty>
               : view === 'calendar' ? <Calendar trades={filtered} timeZone={settings.timeZone} />
+              : view === 'analysis' ? <Analysis trades={filtered} />
               : (
                 <table className="data-table">
                   <thead><tr>{th('exit', 'Closed')}{th('symbol', 'Instrument')}<th>Side</th><th>Lots</th><th>Entry</th><th>Exit</th><th>Held</th><th>Reason</th><th>Session</th>{th('pnl', 'Net P&L', true)}{th('r', 'R', true)}<th>Plan</th><th>Tags</th><th>Source</th></tr></thead>
@@ -233,6 +234,64 @@ function Calendar({ trades, timeZone }: { trades: JournalTrade[]; timeZone: stri
           )
         })}
       </div>
+    </div>
+  )
+}
+
+interface Group { label: string; trades: JournalTrade[] }
+
+function GroupTable({ title, groups, note }: { title: string; groups: Group[]; note?: string }) {
+  const rows = groups.filter(g => g.trades.length > 0).map(g => {
+    const n = g.trades.length
+    const net = g.trades.reduce((a, j) => a + Number(j.trade.netPnl), 0)
+    const rs = g.trades.map(j => j.trade.rMultiple).filter((r): r is string => r !== null).map(Number)
+    return { label: g.label, n, wins: g.trades.filter(j => Number(j.trade.netPnl) > 0).length, net, avgR: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : null }
+  })
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="section-title">{title}</div>
+      {note && <div className="label">{note}</div>}
+      <table className="data-table">
+        <thead><tr><th>Group</th><th className="text-right">Trades</th><th className="text-right">Win rate</th><th className="text-right">Net</th><th className="text-right">Avg R</th><th className="text-right">Net / trade</th></tr></thead>
+        <tbody>
+          {rows.length === 0 ? <tr><td colSpan={6} className="text-muted">No trades</td></tr> : rows.map(r => (
+            <tr key={r.label}>
+              <td>{r.label}</td><td className="num text-right">{r.n}</td>
+              <td className="num text-right">{((r.wins / r.n) * 100).toFixed(1)}%</td>
+              <td className={`num text-right ${signClass(r.net)}`}>{r.net.toFixed(2)}</td>
+              <td className="num text-right">{r.avgR?.toFixed(2) ?? '-'}</td>
+              <td className={`num text-right ${signClass(r.net)}`}>{(r.net / r.n).toFixed(2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** Journal breakdowns. Display aggregates of server-computed trade results. */
+function Analysis({ trades }: { trades: JournalTrade[] }) {
+  const by = (key: (j: JournalTrade) => string[]): Group[] => {
+    const m = new Map<string, JournalTrade[]>()
+    for (const j of trades) for (const k of key(j)) m.set(k, [...(m.get(k) ?? []), j])
+    return [...m.entries()].sort((a, b) => b[1].length - a[1].length).map(([label, t]) => ({ label, trades: t }))
+  }
+  return (
+    <div className="p-3 grid grid-cols-2 gap-4 max-w-[1300px]">
+      <GroupTable title="Plan adherence" note="Separates strategy failures (followed the rules and lost) from execution mistakes (broke the rules)."
+        groups={[
+          { label: 'Followed the rules', trades: trades.filter(j => j.journal.followedPlan === true) },
+          { label: 'Broke the rules', trades: trades.filter(j => j.journal.followedPlan === false) },
+          { label: 'Not reviewed', trades: trades.filter(j => j.journal.followedPlan === null) },
+        ]} />
+      <GroupTable title="By tag" groups={by(j => j.journal.tags.length ? j.journal.tags : ['(no tag)'])} />
+      <GroupTable title="By session at entry" groups={by(j => [j.session])} />
+      <GroupTable title="By exit reason" groups={by(j => [j.trade.exitReason.replace(/_/g, ' ').toLowerCase()])} />
+      <GroupTable title="By source" groups={by(j => [j.source === 'replay' ? 'Market replay' : 'Backtest'])} />
+      <GroupTable title="Mistakes recorded" groups={[
+        { label: 'With a mistake noted', trades: trades.filter(j => j.journal.mistakes.trim() !== '') },
+        { label: 'No mistake noted', trades: trades.filter(j => j.journal.mistakes.trim() === '') },
+      ]} />
     </div>
   )
 }
