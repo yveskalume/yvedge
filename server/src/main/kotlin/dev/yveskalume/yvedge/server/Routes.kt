@@ -161,6 +161,7 @@ fun Application.module(ctx: AppContext) {
             }
             route("/replays/{id}") {
                 post("/view") { call.respond(ctx.replayService.state(call.id(), call.receive<ViewRequest>().view)) }
+                post("/assistant") { call.respond(ctx.replayService.assistant(call.id(), call.receive<AssistantRequest>())) }
                 delete { ctx.replayService.delete(call.id()); call.respond(HttpStatusCode.NoContent) }
                 post("/step") {
                     val r = call.receive<StepRequest>()

@@ -226,3 +226,10 @@ export const strategyApi = {
   cancelBacktest: (id: string) => request('POST', `/backtests/${id}/cancel`),
   deleteBacktest: (id: string) => request('DELETE', `/backtests/${id}`),
 }
+
+export interface AssistantSignal { time: number; decision: { kind: 'enter'; side: Side; stopLoss: number; takeProfit: number | null }; conditions: Condition[] }
+export interface AssistantResponse { strategyName: string; entryTimeframe: Timeframe; evaluatedAt: number | null; state: string; conditions: Condition[]; signals: AssistantSignal[] }
+export const assistantApi = {
+  evaluate: (replayId: string, strategyId: string, params: Record<string, number>) =>
+    request<AssistantResponse>('POST', `/replays/${replayId}/assistant`, { strategyId, params }),
+}

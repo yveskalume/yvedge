@@ -42,15 +42,16 @@ object MarketStructure {
 
     /**
      * Groups swing prices that lie within [tolerance] of each other (single-link clustering on
-     * sorted prices). Returns clusters as (lowest, highest, touches).
+     * sorted prices), never letting a cluster grow wider than [maxWidth]. Returns clusters as
+     * (lowest, highest, touches).
      */
-    fun clusters(prices: List<Double>, tolerance: Double): List<Triple<Double, Double, Int>> {
+    fun clusters(prices: List<Double>, tolerance: Double, maxWidth: Double = Double.POSITIVE_INFINITY): List<Triple<Double, Double, Int>> {
         if (prices.isEmpty()) return emptyList()
         val sorted = prices.sorted()
         val out = mutableListOf<Triple<Double, Double, Int>>()
         var lo = sorted[0]; var hi = sorted[0]; var n = 1
         for (p in sorted.drop(1)) {
-            if (p - hi <= tolerance) { hi = p; n++ } else { out += Triple(lo, hi, n); lo = p; hi = p; n = 1 }
+            if (p - hi <= tolerance && p - lo <= maxWidth) { hi = p; n++ } else { out += Triple(lo, hi, n); lo = p; hi = p; n = 1 }
         }
         out += Triple(lo, hi, n)
         return out

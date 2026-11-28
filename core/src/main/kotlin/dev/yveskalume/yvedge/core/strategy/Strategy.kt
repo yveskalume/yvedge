@@ -9,6 +9,7 @@ import dev.yveskalume.yvedge.core.market.Candle
 import dev.yveskalume.yvedge.core.market.Instrument
 import dev.yveskalume.yvedge.core.market.MarketBar
 import dev.yveskalume.yvedge.core.market.Timeframe
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -21,17 +22,17 @@ data class Condition(val label: String, val status: ConditionStatus, val detail:
 @Serializable
 sealed interface Decision {
     /** Open a position. Size comes from the runner's risk settings unless [riskPercent] overrides it. */
-    @Serializable
+    @Serializable @SerialName("enter")
     data class Enter(val side: Side, val stopLoss: Double, val takeProfit: Double?, val riskPercent: Double? = null) : Decision
 
     /** Close this strategy's positions (all of them when [positionId] is null). */
-    @Serializable
+    @Serializable @SerialName("exit")
     data class Exit(val positionId: Long? = null, val reason: String) : Decision
 
-    @Serializable
+    @Serializable @SerialName("modifyStop")
     data class ModifyStop(val positionId: Long, val price: Double) : Decision
 
-    @Serializable
+    @Serializable @SerialName("modifyTarget")
     data class ModifyTarget(val positionId: Long, val price: Double) : Decision
 }
 

@@ -45,7 +45,7 @@ export function MarketData() {
               )
             })()}
           </Panel>
-          <Panel title="Download from Dukascopy"><DownloadForm symbol={symbol} onStarted={onJob} /></Panel>
+          <Panel title="Download from Dukascopy"><DownloadForm symbol={symbol} lastBar={coverage.data?.coverage.last ?? null} onStarted={onJob} /></Panel>
           <Panel title="Import CSV (M1)"><CsvForm symbol={symbol} onStarted={onJob} /></Panel>
         </div>
         <Panel title="Import jobs" actions={<button className="btn btn-ghost btn-icon" aria-label="Refresh jobs" onClick={jobs.reload}><RefreshCw size={13} /></button>}>
@@ -74,7 +74,7 @@ export function MarketData() {
   )
 }
 
-function DownloadForm({ symbol, onStarted }: { symbol: string; onStarted: () => void }) {
+function DownloadForm({ symbol, lastBar, onStarted }: { symbol: string; lastBar: number | null; onStarted: () => void }) {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [refresh, setRefresh] = useState(false)
@@ -94,6 +94,16 @@ function DownloadForm({ symbol, onStarted }: { symbol: string; onStarted: () => 
       <div className="label">{days > 0 ? `${days} day(s), about ${days * 2} requests. Bid and ask M1 candles are downloaded one day at a time.` : 'Choose a date range. Only the range you select is downloaded.'}</div>
       {error && <ErrorBox message={error} />}
       <button className="btn btn-primary justify-center" disabled={days <= 0} onClick={start}><Download size={13} />Download</button>
+      {lastBar !== null && (
+        <button className="btn justify-center" title="Downloads from the day of the last stored bar up to yesterday (UTC); cached days are skipped"
+          onClick={async () => {
+            setError(null)
+            const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
+            try { await api.download(symbol, new Date(lastBar).toISOString().slice(0, 10), yesterday); onStarted() } catch (e) { setError((e as Error).message) }
+          }}>
+          <RefreshCw size={13} />Update from {new Date(lastBar).toISOString().slice(0, 10)} to yesterday
+        </button>
+      )}
       <div className="label leading-snug">Free public feed; use is subject to Dukascopy's terms. See doc/DATA_SOURCES.md.</div>
     </div>
   )

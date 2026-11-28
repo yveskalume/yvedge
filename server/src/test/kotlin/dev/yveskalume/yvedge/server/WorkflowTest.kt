@@ -202,6 +202,22 @@ class WorkflowTest {
             // Listing shows the summary.
             val (_, list) = json("GET", "/api/backtests")
             assertEquals(metrics["netProfit"], (list as JsonArray)[0].jsonObject["summary"]!!.jsonObject["netProfit"])
+
+            // Strategy assistant in replay: evaluates only revealed candles.
+            val (_, replay) = json("POST", "/api/replays", """{"symbol":"EURUSD","startTime":${day0 + 5 * 86_400_000L},"historyDays":3}""")
+            val rid = replay.str("id")
+            val (_, stepped) = json("POST", "/api/replays/$rid/step", """{"view":{"timeframe":"M15"},"count":600}""")
+            val simTime = stepped.jsonObject["time"]!!.jsonPrimitive.content.toLong()
+            val (aStatus, assistant) = json("POST", "/api/replays/$rid/assistant", """{"strategyId":"ema-crossover","params":{"timeframe":2,"fast":10,"slow":30}}""")
+            assertEquals(HttpStatusCode.OK, aStatus, assistant.toString())
+            val evaluatedAt = assistant.jsonObject["evaluatedAt"]!!.jsonPrimitive.content.toLong()
+            assertTrue(evaluatedAt <= simTime, "assistant evaluated at $evaluatedAt beyond simulation time $simTime")
+            assertTrue(simTime - evaluatedAt < 15 * 60_000L)
+            assertTrue(assistant.jsonObject["conditions"]!!.jsonArray.isNotEmpty())
+            assistant.jsonObject["signals"]!!.jsonArray.forEach { sig ->
+                assertTrue(sig.jsonObject["time"]!!.jsonPrimitive.content.toLong() <= simTime)
+                assertEquals("enter", sig.jsonObject["decision"]!!.jsonObject["kind"]!!.jsonPrimitive.content)
+            }
             ctx.db.close()
         }
     }

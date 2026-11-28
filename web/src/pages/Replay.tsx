@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, ChevronsRight, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react'
-import { api, type ChartView, type OrderType, type ReplayState, type Side, type Timeframe } from '../api'
+import { api, assistantApi, strategyApi, type AssistantResponse, type ChartView, type OrderType, type ReplayState, type Side, type Timeframe } from '../api'
 import { ChartArea, DEFAULT_INDICATORS, TimeframeSelect, type IndicatorConfig } from '../chart/ChartArea'
 import type { PriceLevel, TradeMarker } from '../chart/Chart'
 import { durationLabel, formatDateTime, formatMoney, formatPrice, parseDecimal, signClass, zonedLocalToMs } from '../format'
@@ -133,6 +133,7 @@ function ReplaySessionView({ id, onExit }: { id: string; onExit: () => void }) {
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = usePersistentState('replay.speed', 2)
   const [jump, setJump] = useState('')
+  const [prefill, setPrefill] = useState<Prefill | null>(null)
   const busy = useRef(false)
   const bottom = useResizable('replay.bottom', 200, 90, 480, 'y', true)
   const right = useResizable('replay.right', 310, 240, 520, 'x', true)
@@ -264,13 +265,16 @@ function ReplaySessionView({ id, onExit }: { id: string; onExit: () => void }) {
             {state.quote && <Stat label="Bid / ask" value={`${formatPrice(state.quote.bid, precision)} / ${formatPrice(state.quote.ask, precision)}`} />}
           </div>
         </Panel>
-        <OrderTicket state={state} precision={precision} run={run} id={id} />
+        <OrderTicket state={state} precision={precision} run={run} id={id} prefill={prefill} />
+        <StrategyAssistant id={id} time={state.time} precision={precision} onUse={p => setPrefill({ ...p, nonce: Date.now() })} />
       </aside>
     </div>
   )
 }
 
-function OrderTicket({ state, precision, run, id }: { state: ReplayState; precision: number; run: (f: (v: ChartView) => Promise<ReplayState>) => void; id: string }) {
+interface Prefill { side: Side; stopLoss: string; takeProfit: string; nonce: number }
+
+function OrderTicket({ state, precision, run, id, prefill }: { state: ReplayState; precision: number; run: (f: (v: ChartView) => Promise<ReplayState>) => void; id: string; prefill: Prefill | null }) {
   const [side, setSide] = useState<Side>('BUY')
   const [type, setType] = useState<OrderType>('MARKET')
   const [lots, setLots] = useState('0.10')
@@ -280,6 +284,10 @@ function OrderTicket({ state, precision, run, id }: { state: ReplayState; precis
   const [showSizer, setShowSizer] = useState(false)
   const inst = useInstrument(state.symbol)
   const ref = side === 'BUY' ? state.quote?.ask : state.quote?.bid
+  useEffect(() => {
+    if (!prefill) return
+    setSide(prefill.side); setType('MARKET'); setSl(prefill.stopLoss); setTp(prefill.takeProfit); setShowSizer(true)
+  }, [prefill])
 
   const submit = (s: Side) => {
     const l = parseDecimal(lots)
@@ -421,5 +429,76 @@ function ReplayTabs({ state, precision, run, id }: { state: ReplayState; precisi
         )}
       </div>
     </>
+  )
+}
+
+function StrategyAssistant({ id, time, precision, onUse }: { id: string; time: number; precision: number; onUse: (p: { side: Side; stopLoss: string; takeProfit: string }) => void }) {
+  const { settings } = useApp()
+  const defs = useAsync(() => strategyApi.strategies(), [])
+  const configs = useAsync(() => strategyApi.configs(), [])
+  const [source, setSource] = usePersistentState('replay.assistant', '')
+  const [result, setResult] = useState<AssistantResponse | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  const [kind, ref] = source.split(':')
+  const cfg = kind === 'cfg' ? configs.data?.find(c => c.id === ref) : undefined
+  const strategyId = cfg?.strategyId ?? (kind === 'def' ? ref : undefined)
+  const params = useMemo(() => cfg?.params ?? {}, [cfg])
+
+  useEffect(() => {
+    if (!strategyId) { setResult(null); return }
+    let alive = true
+    setLoading(true)
+    const t = setTimeout(() => {
+      assistantApi.evaluate(id, strategyId, params)
+        .then(r => { if (alive) { setResult(r); setError(null) } }, e => { if (alive) setError(e.message) })
+        .finally(() => { if (alive) setLoading(false) })
+    }, 250)
+    return () => { alive = false; clearTimeout(t) }
+  }, [id, strategyId, params, time])
+
+  const latest = result?.signals[0]
+  const fresh = latest && result?.evaluatedAt === latest.time
+  return (
+    <Panel title="Strategy assistant" collapsible>
+      <div className="p-2.5 flex flex-col gap-2">
+        <select className="field" value={source} onChange={e => setSource(e.target.value)} aria-label="Assistant strategy">
+          <option value="">Off</option>
+          <optgroup label="Defaults">{(defs.data ?? []).map(d => <option key={d.id} value={`def:${d.id}`}>{d.name}</option>)}</optgroup>
+          {(configs.data ?? []).length > 0 && <optgroup label="Saved">{configs.data!.map(c => <option key={c.id} value={`cfg:${c.id}`}>{c.name}</option>)}</optgroup>}
+        </select>
+        {!strategyId ? <div className="label leading-snug">Pick a strategy to see, at every step, which of its rules hold on the candles revealed so far and when it would enter. It never trades for you.</div> : error ? <ErrorBox message={error} /> : !result ? <Loading /> : (
+          <>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="label">{result.entryTimeframe} close {result.evaluatedAt ? formatDateTime(result.evaluatedAt, settings.timeZone) : '-'}</span>
+              {loading && <span className="label">updating</span>}
+            </div>
+            <div className="font-medium leading-snug">{result.state}</div>
+            <div className="flex flex-col gap-0.5 text-[11.5px] leading-snug">
+              {result.conditions.map((c, i) => (
+                <div key={i}>
+                  <span className={c.status === 'SATISFIED' ? 'up' : c.status === 'PENDING' ? 'warn' : 'down'}>{c.status === 'SATISFIED' ? 'Yes' : c.status === 'PENDING' ? 'Waiting' : c.status === 'FAILED' ? 'No' : 'Invalidated'}</span>{' '}
+                  {c.label}{c.detail && <span className="text-muted"> ({c.detail})</span>}
+                </div>
+              ))}
+            </div>
+            {latest && (
+              <div className={`border rounded-[3px] p-2 flex flex-col gap-1 ${fresh ? 'border-accent' : 'border-line'}`}>
+                <div className="flex items-center gap-2">
+                  <span className={latest.decision.side === 'BUY' ? 'up font-medium' : 'down font-medium'}>{latest.decision.side === 'BUY' ? 'Long' : 'Short'} signal</span>
+                  <span className="label">{fresh ? 'on the latest close' : formatDateTime(latest.time, settings.timeZone)}</span>
+                </div>
+                <Stat label="Stop / target" value={`${latest.decision.stopLoss.toFixed(precision)} / ${latest.decision.takeProfit?.toFixed(precision) ?? '-'}`} />
+                {fresh
+                  ? <button className="btn btn-primary justify-center" onClick={() => onUse({ side: latest.decision.side, stopLoss: latest.decision.stopLoss.toFixed(precision), takeProfit: latest.decision.takeProfit?.toFixed(precision) ?? '' })}>Copy to order ticket</button>
+                  : <div className="label">Older signal; it is not a current opportunity.</div>}
+              </div>
+            )}
+            <div className="label">{result.signals.length} signal(s) since the session start. Evaluated on closed candles only.</div>
+          </>
+        )}
+      </div>
+    </Panel>
   )
 }

@@ -25,7 +25,8 @@ import dev.yveskalume.yvedge.core.market.Candle
  *   structure direction (or there is none yet) and a Change of Character when it reverses it.
  *   Each swing level can be broken once.
  * - **Support / resistance zones**: swings from the last `zoneLookback` bars clustered within
- *   `zoneAtr` x ATR(14) of the last bar; clusters with at least `minTouches` swings are zones.
+ *   `zoneAtr` x ATR(14) of the last bar (a zone is at most twice that wide); clusters with at
+ *   least `minTouches` swings are zones.
  *   The `maxZones` with the most touches (ties: closest to price) are kept, padded by 0.1 ATR.
  *   Zones describe the market as of the last bar shown.
  */
@@ -108,7 +109,7 @@ object MarketStructureIndicator : Indicator {
             val recent = swings.filter { it.index >= last - p.int("zoneLookback") }
             val tol = p.getValue("zoneAtr") * atr
             val close = candles[last].close
-            val zones = MarketStructure.clusters(recent.map { it.price }, tol)
+            val zones = MarketStructure.clusters(recent.map { it.price }, tol, maxWidth = 2 * tol)
                 .filter { it.third >= p.int("minTouches") }
                 .sortedWith(compareByDescending<Triple<Double, Double, Int>> { it.third }.thenBy { kotlin.math.abs((it.first + it.second) / 2 - close) })
                 .take(p.int("maxZones"))
