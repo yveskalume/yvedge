@@ -82,7 +82,11 @@ data class ReplayState(
 class NotFoundException(message: String) : RuntimeException(message)
 
 @Serializable
-data class AssistantRequest(val strategyId: String, val params: Map<String, Double> = emptyMap())
+data class AssistantRequest(
+    val strategyId: String,
+    val params: Map<String, Double> = emptyMap(),
+    val rules: dev.yveskalume.yvedge.core.strategy.RuleStrategySpec? = null,
+)
 
 @Serializable
 data class AssistantSignal(val time: Long, val decision: dev.yveskalume.yvedge.core.strategy.Decision, val conditions: List<dev.yveskalume.yvedge.core.strategy.Condition>)
@@ -180,7 +184,9 @@ class ReplayService(
      * before the session start so recent setups are already being tracked when the replay begins.
      */
     fun assistant(id: String, req: AssistantRequest): AssistantResponse = withSession(id) { l ->
-        val def = dev.yveskalume.yvedge.core.strategy.StrategyRegistry.get(req.strategyId) ?: throw IllegalArgumentException("Unknown strategy ${req.strategyId}")
+        val def = if (req.strategyId == dev.yveskalume.yvedge.core.strategy.RuleStrategy.ID)
+            dev.yveskalume.yvedge.core.strategy.RuleStrategy(req.rules ?: throw IllegalArgumentException("A visual strategy needs its rules"))
+        else dev.yveskalume.yvedge.core.strategy.StrategyRegistry.get(req.strategyId) ?: throw IllegalArgumentException("Unknown strategy ${req.strategyId}")
         val s = l.session
         val evals = dev.yveskalume.yvedge.core.strategy.StrategyEvaluator.run(
             s.instrument, s.revealed(), def, req.params, s.config.startTime - 2 * DAY, s.broker.snapshot(),

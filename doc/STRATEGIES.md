@@ -65,6 +65,26 @@ All distances are ATR(`atr`=14) multiples so the defaults behave similarly on EU
   candle before the breakout must be at or below its median over the lookback.
 - Exit when price closes back across the middle band, or at the stop (1.5 ATR) or target (1:2).
 
+## Visual strategies (`rule-builder`)
+
+Built on the Strategies page without code. A strategy is a JSON document
+(`RuleStrategySpec`, `formatVersion` 1) with optional long and short entry rules, optional early
+exit rules, a stop rule (ATR multiple, or beyond the last confirmed swing plus an ATR buffer), a
+reward:risk target and an optional risk % override. Conditions:
+
+- groups: ALL (AND), ANY (OR), NOT;
+- `compare`: operand `>` `>=` `<` `<=` operand;
+- `crossAbove` / `crossBelow`: `left[1] <= right[1]` and `left[0] > right[0]` (and the mirror);
+- operands: a price field, an indicator output (any registered indicator, parameters, output,
+  timeframe) or a number; price and indicator operands can look `barsAgo` closed bars back;
+- `session`: one of the session filters above;
+- `structure`: the latest BOS/CHoCH on a timeframe is bullish or bearish.
+
+Specs are validated (known indicators and outputs, parameter ranges, non-empty groups, depth and
+size limits) and interpreted by `RuleStrategy`; nothing is evaluated as code. Visual strategies
+run on the same frames, runner and broker as coded ones, so the same no-look-ahead guarantees and
+execution assumptions apply. Export/import uses the same JSON (`format: yvedge-strategy-config`).
+
 ## Explanations
 
 Every evaluation returns a list of conditions with a status (satisfied, pending, failed,

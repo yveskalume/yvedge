@@ -54,7 +54,7 @@ on real Dukascopy data for January 2024.
 | Chart pattern detection | Partial: engulfing, hammer, shooting star, doji, double top/bottom. Missing: triple top/bottom, head and shoulders (and inverse), triangles, flags, wedges, rectangles |
 | Strategy comparison | Done (side-by-side table of selected runs) |
 | Out-of-sample validation, walk-forward | Done (fixed-parameter segments; no optimiser) |
-| Visual strategy builder | Not started |
+| Visual strategy builder | Done: AND/OR/NOT groups, comparisons, crossovers, price and indicator operands on any timeframe with bars-ago, session and market-structure conditions, ATR or swing stops, early exits; versioned validated JSON with import/export; same engine as coded strategies (a test checks a rule-built EMA crossover matches the coded one exactly) |
 | Parameter sensitivity analysis | Not started (spec: later phase) |
 | Advanced journal | Partial (calendar, rule-adherence split; no per-tag/mistake analytics yet) |
 

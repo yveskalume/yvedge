@@ -42,6 +42,8 @@ data class BacktestConfig(
     val riskPercent: BigDecimalAsString = BigDecimal("0.5"),
     /** Calendar days of data loaded before [from] for warm-up. */
     val warmupDays: Int = 30,
+    /** Rules of a visual strategy when [strategyId] is "rule-builder". */
+    val rules: dev.yveskalume.yvedge.core.strategy.RuleStrategySpec? = null,
 )
 
 @Serializable

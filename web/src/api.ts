@@ -178,7 +178,7 @@ export interface Drawing { id: string; kind: DrawingKind; points: DrawingPoint[]
 
 export interface StrategyParam extends ParameterSpec { choices: string[]; description: string }
 export interface StrategyDef { id: string; name: string; description: string; version: number; parameters: StrategyParam[] }
-export interface StrategyConfig { id: string; name: string; strategyId: string; params: Record<string, number>; notes: string; createdAt: number; updatedAt: number }
+export interface StrategyConfig { id: string; name: string; strategyId: string; params: Record<string, number>; notes: string; createdAt: number; updatedAt: number; spec: RuleStrategySpec | null }
 
 export interface Metric { value: Dec | null; note: string }
 export interface SideStats { trades: number; winRate: Metric; netProfit: Dec; expectancy: Metric }
@@ -199,6 +199,7 @@ export interface EntryContext { signalTime: number; conditions: Condition[]; ind
 export interface BacktestConfig {
   strategyId: string; params: Record<string, number>; symbol: string; from: number; to: number
   execution: Partial<ExecutionConfig>; limits: Partial<RiskLimits>; riskPercent: Dec; warmupDays: number
+  rules?: RuleStrategySpec | null
 }
 export interface BacktestResult {
   config: BacktestConfig & { execution: ExecutionConfig; limits: RiskLimits }; strategyName: string; strategyVersion: number; resolvedParams: Record<string, number>
@@ -218,7 +219,7 @@ export interface BacktestDetail { run: BacktestRun; result: BacktestResult | nul
 export const strategyApi = {
   strategies: () => request<StrategyDef[]>('GET', '/strategies'),
   configs: () => request<StrategyConfig[]>('GET', '/strategy-configs'),
-  saveConfig: (c: Partial<StrategyConfig> & { name: string; strategyId: string; params: Record<string, number> }) => request<StrategyConfig>('POST', '/strategy-configs', c),
+  saveConfig: (c: Partial<StrategyConfig> & { name: string; strategyId: string; params: Record<string, number>; spec?: RuleStrategySpec | null }) => request<StrategyConfig>('POST', '/strategy-configs', c),
   deleteConfig: (id: string) => request('DELETE', `/strategy-configs/${id}`),
   backtests: () => request<BacktestRun[]>('GET', '/backtests'),
   startBacktest: (r: BacktestRequest) => request<BacktestRun>('POST', '/backtests', r),
@@ -230,11 +231,37 @@ export const strategyApi = {
 export interface AssistantSignal { time: number; decision: { kind: 'enter'; side: Side; stopLoss: number; takeProfit: number | null }; conditions: Condition[] }
 export interface AssistantResponse { strategyName: string; entryTimeframe: Timeframe; evaluatedAt: number | null; state: string; conditions: Condition[]; signals: AssistantSignal[] }
 export const assistantApi = {
-  evaluate: (replayId: string, strategyId: string, params: Record<string, number>) =>
-    request<AssistantResponse>('POST', `/replays/${replayId}/assistant`, { strategyId, params }),
+  evaluate: (replayId: string, strategyId: string, params: Record<string, number>, rules?: RuleStrategySpec | null) =>
+    request<AssistantResponse>('POST', `/replays/${replayId}/assistant`, { strategyId, params, rules }),
 }
 
 export interface PatternView { type: string; bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL'; status: 'DEVELOPING' | 'CONFIRMED' | 'INVALIDATED'; detectedAt: number; statusAt: number; confirmationLevel: number | null; invalidationLevel: number | null; explanation: string; pointTimes: number[] }
 export const patternApi = {
   list: (symbol: string, timeframe: Timeframe, to?: number) => request<PatternView[]>('POST', `/market/${symbol}/patterns`, { view: { timeframe, indicators: [] }, to }),
 }
+
+// ---------------------------------------------------------------------------------- visual strategy rules
+
+export type PriceField = 'OPEN' | 'HIGH' | 'LOW' | 'CLOSE'
+export type CompareOp = 'GT' | 'GTE' | 'LT' | 'LTE'
+export type Operand =
+  | { kind: 'price'; field: PriceField; timeframe: Timeframe | null; barsAgo: number }
+  | { kind: 'indicator'; id: string; params: Record<string, number>; output: string; timeframe: Timeframe | null; barsAgo: number }
+  | { kind: 'const'; value: number }
+export type Cond =
+  | { kind: 'all'; conditions: Cond[] }
+  | { kind: 'any'; conditions: Cond[] }
+  | { kind: 'not'; condition: Cond }
+  | { kind: 'compare'; left: Operand; op: CompareOp; right: Operand }
+  | { kind: 'crossAbove'; left: Operand; right: Operand }
+  | { kind: 'crossBelow'; left: Operand; right: Operand }
+  | { kind: 'session'; choice: number }
+  | { kind: 'structure'; bullish: boolean; timeframe: Timeframe | null; left: number; right: number }
+export type StopRule = { kind: 'atr'; multiple: number; period: number } | { kind: 'swing'; left: number; right: number; bufferAtr: number }
+export interface RuleSide { condition: Cond; stop: StopRule; rewardRisk: number; riskPercent: number | null }
+export interface RuleStrategySpec {
+  formatVersion: 1; name: string; entryTimeframe: Timeframe
+  long: RuleSide | null; short: RuleSide | null; exitLong: Cond | null; exitShort: Cond | null
+}
+export const RULE_BUILDER_ID = 'rule-builder'
+export const SESSION_CHOICES = ['Any time', 'London', 'New York', 'London or New York', 'London/New York overlap', 'Asian']

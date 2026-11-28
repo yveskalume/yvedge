@@ -70,6 +70,15 @@ class Frame(val timeframe: Timeframe, val bars: List<MarketBar>) {
         return cache.getOrPut("swings:$left:$right") { MarketStructure.swings(candles, left, right) } as List<Swing>
     }
 
+    /** Structure breaks (BOS/CHoCH) over the whole frame; filter by `knownAt` before use. */
+    fun structureBreaks(left: Int, right: Int): List<dev.yveskalume.yvedge.core.indicator.Annotation> {
+        @Suppress("UNCHECKED_CAST")
+        return cache.getOrPut("structure:$left:$right") {
+            MarketStructureIndicator.compute(candles, mapOf("left" to left.toDouble(), "right" to right.toDouble(), "maxZones" to 0.0))
+                .annotations.filter { it.text == "BOS" || it.text == "CHoCH" }
+        } as List<dev.yveskalume.yvedge.core.indicator.Annotation>
+    }
+
     /** Number of bars that have closed at simulation time [now]. */
     fun closedCount(now: Long, hint: Int = 0): Int {
         var i = hint
@@ -101,6 +110,9 @@ class FrameView(private val frame: Frame, val size: Int) {
         if (i < 0) return null
         return frame.indicator(indicator, params)[output]?.get(i)
     }
+
+    /** BOS/CHoCH events known by the latest closed bar. */
+    fun structureBreaks(left: Int, right: Int) = frame.structureBreaks(left, right).filter { it.knownAt < size }
 
     /** Swings whose confirmation bar has closed. */
     fun confirmedSwings(left: Int, right: Int): List<Swing> = frame.swings(left, right).filter { it.confirmedAt < size }

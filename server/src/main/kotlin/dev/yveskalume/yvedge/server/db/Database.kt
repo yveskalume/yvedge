@@ -145,6 +145,9 @@ class Database(val path: Path) {
                 finished_at INTEGER
             )
             """.trimIndent(),
+            """
+            ALTER TABLE strategy_configs ADD COLUMN spec TEXT
+            """.trimIndent(),
         )
     }
 }

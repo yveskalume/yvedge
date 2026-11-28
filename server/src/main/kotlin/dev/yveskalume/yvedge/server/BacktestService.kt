@@ -6,6 +6,9 @@ import dev.yveskalume.yvedge.core.backtest.BacktestResult
 import dev.yveskalume.yvedge.core.backtest.Backtester
 import dev.yveskalume.yvedge.core.backtest.Metrics
 import dev.yveskalume.yvedge.core.indicator.ParameterSpec
+import dev.yveskalume.yvedge.core.strategy.RuleStrategy
+import dev.yveskalume.yvedge.core.strategy.RuleStrategySpec
+import dev.yveskalume.yvedge.core.strategy.StrategyDefinition
 import dev.yveskalume.yvedge.core.strategy.StrategyRegistry
 import dev.yveskalume.yvedge.server.db.BarStore
 import dev.yveskalume.yvedge.server.db.Database
@@ -40,6 +43,8 @@ data class StrategyConfig(
     val notes: String = "",
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
+    /** Rules for visual strategies (strategyId = "rule-builder"). */
+    val spec: RuleStrategySpec? = null,
 )
 
 @Serializable
@@ -110,22 +115,26 @@ class BacktestService(
     fun configs(): List<StrategyConfig> = db.read { c ->
         c.query("SELECT * FROM strategy_configs ORDER BY updated_at DESC") { rs ->
             StrategyConfig(rs.getString("id"), rs.getString("name"), rs.getString("strategy_id"),
-                AppJson.decodeFromString(paramsSerializer, rs.getString("params")), rs.getString("notes"), rs.getLong("created_at"), rs.getLong("updated_at"))
+                AppJson.decodeFromString(paramsSerializer, rs.getString("params")), rs.getString("notes"), rs.getLong("created_at"), rs.getLong("updated_at"),
+                rs.getString("spec")?.let { AppJson.decodeFromString(RuleStrategySpec.serializer(), it) })
         }
     }
 
     fun saveConfig(cfg: StrategyConfig): StrategyConfig {
-        val def = StrategyRegistry.get(cfg.strategyId) ?: throw IllegalArgumentException("Unknown strategy ${cfg.strategyId}")
+        val def = definition(cfg.strategyId, cfg.spec?.copy(name = cfg.name))
         val params = def.resolve(cfg.params)
         def.create(params) // validates parameter combinations
         require(cfg.name.isNotBlank()) { "A name is required" }
+        val spec = cfg.spec?.copy(name = cfg.name)?.takeIf { cfg.strategyId == RuleStrategy.ID }
         val now = System.currentTimeMillis()
         val id = cfg.id.ifBlank { UUID.randomUUID().toString() }
         val created = configs().firstOrNull { it.id == id }?.createdAt ?: now
         db.transaction { c ->
-            c.update("""INSERT INTO strategy_configs(id, name, strategy_id, params, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?)
-                ON CONFLICT(id) DO UPDATE SET name=excluded.name, strategy_id=excluded.strategy_id, params=excluded.params, notes=excluded.notes, updated_at=excluded.updated_at""",
-                id, cfg.name, cfg.strategyId, AppJson.encodeToString(paramsSerializer, params), cfg.notes, created, now)
+            c.update("""INSERT INTO strategy_configs(id, name, strategy_id, params, notes, created_at, updated_at, spec) VALUES (?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET name=excluded.name, strategy_id=excluded.strategy_id, params=excluded.params, notes=excluded.notes,
+                updated_at=excluded.updated_at, spec=excluded.spec""",
+                id, cfg.name, cfg.strategyId, AppJson.encodeToString(paramsSerializer, params), cfg.notes, created, now,
+                spec?.let { AppJson.encodeToString(RuleStrategySpec.serializer(), it) })
         }
         return configs().first { it.id == id }
     }
@@ -156,7 +165,7 @@ class BacktestService(
 
     fun start(request: BacktestRequest): BacktestRun {
         val cfg = request.config
-        val def = StrategyRegistry.get(cfg.strategyId) ?: throw IllegalArgumentException("Unknown strategy ${cfg.strategyId}")
+        val def = definition(cfg.strategyId, cfg.rules)
         val instrument = instruments.get(cfg.symbol) ?: throw IllegalArgumentException("Unknown instrument ${cfg.symbol}")
         require(cfg.to > cfg.from) { "The end date must be after the start date" }
         def.create(def.resolve(cfg.params))
@@ -199,6 +208,11 @@ class BacktestService(
         }
         return list().first { it.id == id }
     }
+
+    /** Coded strategies come from the registry; visual ones are built (and validated) from their rules. */
+    fun definition(strategyId: String, rules: RuleStrategySpec?): StrategyDefinition =
+        if (strategyId == RuleStrategy.ID) RuleStrategy(rules ?: throw IllegalArgumentException("A visual strategy needs its rules"))
+        else StrategyRegistry.get(strategyId) ?: throw IllegalArgumentException("Unknown strategy $strategyId")
 
     /** Chronological validation windows. Segments never overlap and never reorder time. */
     private fun segmentsFor(cfg: BacktestConfig, v: ValidationRequest): List<Triple<String, String, Pair<Long, Long>>> {

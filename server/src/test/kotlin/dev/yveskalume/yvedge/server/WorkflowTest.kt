@@ -203,6 +203,27 @@ class WorkflowTest {
             val (_, list) = json("GET", "/api/backtests")
             assertEquals(metrics["netProfit"], (list as JsonArray)[0].jsonObject["summary"]!!.jsonObject["netProfit"])
 
+            // Visual strategy: saved with its rules, validated, backtested on the same engine.
+            val rules = """{"formatVersion":1,"name":"x","entryTimeframe":"M15",
+                "long":{"condition":{"kind":"all","conditions":[
+                    {"kind":"crossAbove","left":{"kind":"indicator","id":"ema","params":{"period":10}},"right":{"kind":"indicator","id":"ema","params":{"period":30}}},
+                    {"kind":"compare","left":{"kind":"indicator","id":"rsi","params":{"period":14}},"op":"GT","right":{"kind":"const","value":45}}]},
+                  "stop":{"kind":"atr","multiple":2,"period":14},"rewardRisk":2}}"""
+            val (vStatus, visual) = json("POST", "/api/strategy-configs", """{"name":"Visual EMA+RSI","strategyId":"rule-builder","params":{},"spec":$rules}""")
+            assertEquals(HttpStatusCode.OK, vStatus, visual.toString())
+            assertEquals("Visual EMA+RSI", visual.jsonObject["spec"]!!.jsonObject["name"]!!.jsonPrimitive.content)
+            val (badRulesStatus, badRules) = json("POST", "/api/strategy-configs",
+                """{"name":"broken","strategyId":"rule-builder","params":{},"spec":{"name":"broken","long":{"condition":{"kind":"compare","left":{"kind":"indicator","id":"nope"},"op":"GT","right":{"kind":"const","value":1}}}}}""")
+            assertEquals(HttpStatusCode.BadRequest, badRulesStatus)
+            assertTrue(badRules.str("error").contains("unknown indicator 'nope'"))
+            val (vbStatus, vb) = json("POST", "/api/backtests", """{"config":{"strategyId":"rule-builder","rules":$rules,"symbol":"EURUSD","from":$from,"to":$to,"warmupDays":2,"limits":{"maxRiskPerTradePercent":"5"}}}""")
+            assertEquals(HttpStatusCode.OK, vbStatus, vb.toString())
+            var vDetail: JsonElement
+            tries = 0
+            do { Thread.sleep(100); vDetail = json("GET", "/api/backtests/${vb.str("id")}").second } while (vDetail.jsonObject["run"]!!.str("status") == "RUNNING" && tries++ < 300)
+            assertEquals("COMPLETED", vDetail.jsonObject["run"]!!.str("status"), vDetail.toString().take(400))
+            assertTrue(vDetail.jsonObject["result"]!!.jsonObject["trades"]!!.jsonArray.isNotEmpty())
+
             // Pattern list for the workspace.
             val (pStatus, patterns) = json("POST", "/api/market/EURUSD/patterns", """{"view":{"timeframe":"M15"}}""")
             assertEquals(HttpStatusCode.OK, pStatus, patterns.toString())

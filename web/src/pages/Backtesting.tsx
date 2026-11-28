@@ -3,7 +3,7 @@ import { Play, Trash2, X } from 'lucide-react'
 import { createChart, LineSeries, AreaSeries, type UTCTimestamp } from 'lightweight-charts'
 import {
   api, strategyApi, type BacktestDetail, type BacktestRequest, type BacktestRun, type Bucket, type ChartData, type Metric, type Metrics,
-  type StrategyDef, type Trade, type ValidationMode, TF_MINUTES, type Timeframe, TIMEFRAMES,
+  type StrategyDef, type Trade, type ValidationMode, TF_MINUTES, type Timeframe, TIMEFRAMES, RULE_BUILDER_ID,
 } from '../api'
 import { Chart, type PriceLevel, type TradeMarker } from '../chart/Chart'
 import { durationLabel, formatDate, formatDateTime, formatMoney, formatPrice, parseDecimal, signClass, toChartTime, utcDateToMs } from '../format'
@@ -97,8 +97,9 @@ function BacktestForm({ defs, onStarted }: { defs: StrategyDef[]; onStarted: (r:
 
   const [kind, id] = source.split(':')
   const config = kind === 'cfg' ? configs.data?.find(c => c.id === id) : undefined
+  const visual = config?.strategyId === RULE_BUILDER_ID
   const def = defs.find(d => d.id === (config?.strategyId ?? id)) ?? defs[0]
-  useEffect(() => { setParams(config ? { ...defaults(def), ...config.params } : defaults(def)) }, [def, config])
+  useEffect(() => { setParams(visual ? {} : config ? { ...defaults(def), ...config.params } : defaults(def)) }, [def, config, visual])
 
   const run = async () => {
     setError(null)
@@ -107,7 +108,8 @@ function BacktestForm({ defs, onStarted }: { defs: StrategyDef[]; onStarted: (r:
     const req: BacktestRequest = {
       name: name || `${config?.name ?? def.name} · ${symbol}`,
       config: {
-        strategyId: def.id, params: params ?? {}, symbol, from: f, to: t + 86400000, riskPercent: parseDecimal(risk) ?? '0.5', warmupDays: 30,
+        strategyId: visual ? RULE_BUILDER_ID : def.id, params: params ?? {}, rules: visual ? config?.spec : null,
+        symbol, from: f, to: t + 86400000, riskPercent: parseDecimal(risk) ?? '0.5', warmupDays: 30,
         execution: {
           initialBalance: parseDecimal(balance) ?? '10000', leverage: parseDecimal(leverage) ?? '30', commissionPerLotPerSide: parseDecimal(commission) ?? '0',
           fallbackSpread: parseDecimal(spread) ?? (symbol === 'XAUUSD' ? '0.300' : '0.00010'), slippage: parseDecimal(slippage) ?? '0', ambiguityPolicy: policy,
@@ -127,7 +129,7 @@ function BacktestForm({ defs, onStarted }: { defs: StrategyDef[]; onStarted: (r:
           {(configs.data ?? []).length > 0 && <optgroup label="Saved configurations">{configs.data!.map(c => <option key={c.id} value={`cfg:${c.id}`}>{c.name}</option>)}</optgroup>}
         </select>
       </Field>
-      {params && (
+      {params && !visual && (
         <details className="border border-line rounded-[3px] px-2 py-1">
           <summary className="cursor-pointer label py-0.5">Parameters ({def.parameters.length})</summary>
           <div className="grid grid-cols-2 gap-2 py-2">

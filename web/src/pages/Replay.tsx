@@ -445,18 +445,19 @@ function StrategyAssistant({ id, time, precision, onUse }: { id: string; time: n
   const cfg = kind === 'cfg' ? configs.data?.find(c => c.id === ref) : undefined
   const strategyId = cfg?.strategyId ?? (kind === 'def' ? ref : undefined)
   const params = useMemo(() => cfg?.params ?? {}, [cfg])
+  const rules = cfg?.spec ?? null
 
   useEffect(() => {
     if (!strategyId) { setResult(null); return }
     let alive = true
     setLoading(true)
     const t = setTimeout(() => {
-      assistantApi.evaluate(id, strategyId, params)
+      assistantApi.evaluate(id, strategyId, params, rules)
         .then(r => { if (alive) { setResult(r); setError(null) } }, e => { if (alive) setError(e.message) })
         .finally(() => { if (alive) setLoading(false) })
     }, 250)
     return () => { alive = false; clearTimeout(t) }
-  }, [id, strategyId, params, time])
+  }, [id, strategyId, params, rules, time])
 
   const latest = result?.signals[0]
   const fresh = latest && result?.evaluatedAt === latest.time
