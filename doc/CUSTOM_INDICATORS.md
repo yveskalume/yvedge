@@ -47,5 +47,12 @@ It then appears in the Indicators picker and can be used by strategies through
    that test.
 4. If a reference implementation exists (TA4J is available in tests), compare after convergence.
 
-Not supported in this version: user scripts or a scripting language (by design), and indicators
-that output zones, labels or signals for the chart (planned with market structure in Phase 4).
+## Labels, levels and zones
+
+Besides numeric outputs, `IndicatorResult` can carry `annotations` (a label on a candle, e.g.
+"HH" or "BOS") and `segments` (a level or, with `priceTo`, a zone between two candles). Each has a
+`knownAt` index: the candle at whose close it became known. The chart draws them; see
+`MarketStructureIndicator` and `PatternIndicator`. Test that labels known by a candle do not change
+when later candles change (see `MarketStructureIndicatorTest`).
+
+Not supported in this version: user scripts or a scripting language (by design).

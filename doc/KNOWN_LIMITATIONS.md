@@ -5,19 +5,21 @@ matters.
 
 ## Not implemented yet
 
-- **Phase 4**: additional indicators (ADX, Supertrend, Stochastic, ROC, CCI, Williams %R, Keltner,
-  Donchian, OBV, VWAP), market structure indicators on the chart (HH/HL/LH/LL, BOS, CHoCH,
-  support/resistance, breakouts/retests), chart pattern detection, visual (no-code) strategy
-  builder, parameter sensitivity analysis, advanced journal analytics. Swing detection and
-  level clustering exist in `core` and are used by Breakout and Retest, but are not drawn.
+- **Phase 4 remainder**: chart patterns other than engulfing, hammer, shooting star, doji and
+  double top/bottom (triple tops/bottoms, head and shoulders, triangles, flags, wedges,
+  rectangles); visual (no-code) strategy builder; parameter sensitivity analysis; journal
+  analytics per tag or mistake type.
 - **Phase 5**: live market data, broker adapters (cTrader, OANDA, MT5), market scanner, signal
   notifications (desktop, Telegram), live paper trading, economic calendar and news filter.
 - **Tick data** import and tick-level execution. M1 is the finest resolution, so stop/target
   ordering inside one minute is an assumption (flagged per trade).
-- Strategy automation inside Market Replay (strategies run in backtests only).
-- Indicator settings per pane in the UI are basic (colour and parameters; no line width/style).
+- Strategies do not trade automatically inside Market Replay; the strategy assistant explains
+  and proposes, and the user places the order.
+- Indicator styling is basic (colour and parameters; no line width/style). Structure and pattern
+  labels can overlap when many are shown at once.
 - Drawing tools: no drag-to-edit; remove and redraw instead. Long/short measurement uses a fixed
   1:2 target.
+- VWAP uses Dukascopy tick volume and resets at 00:00 UTC; it is not an exchange VWAP.
 
 ## Approximations
 
