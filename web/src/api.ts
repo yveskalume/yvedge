@@ -1,0 +1,171 @@
+// Typed client for the local YvEdge server. Monetary values and prices arrive as decimal
+// strings (BigDecimal on the server) and are never re-computed in the browser: the server is
+// the source of truth for balances, positions and results.
+
+export type Timeframe = 'M1' | 'M5' | 'M15' | 'M30' | 'H1' | 'H2' | 'H4' | 'D1' | 'W1'
+export const TIMEFRAMES: Timeframe[] = ['M1', 'M5', 'M15', 'M30', 'H1', 'H2', 'H4', 'D1', 'W1']
+export const TF_MINUTES: Record<Timeframe, number> = { M1: 1, M5: 5, M15: 15, M30: 30, H1: 60, H2: 120, H4: 240, D1: 1440, W1: 10080 }
+
+export type Dec = string
+export type Side = 'BUY' | 'SELL'
+export type OrderType = 'MARKET' | 'LIMIT' | 'STOP'
+
+export interface Instrument {
+  symbol: string
+  displayName: string
+  baseCurrency: string
+  quoteCurrency: string
+  pricePrecision: number
+  tickSize: Dec
+  pipSize: Dec
+  contractSize: Dec
+  minQuantity: Dec
+  quantityStep: Dec
+  volumeKind: 'TRADED' | 'TICK' | 'NONE'
+  tradingHours: string
+}
+
+export interface ParameterSpec { key: string; label: string; default: number; min: number; max: number; integer: boolean }
+export interface OutputSpec { key: string; label: string; style: 'LINE' | 'HISTOGRAM'; defaultColor: string }
+export interface IndicatorMetadata {
+  id: string; name: string; description: string
+  parameters: ParameterSpec[]; outputs: OutputSpec[]
+  requiredData: string; placement: 'OVERLAY' | 'PANE'; referenceLevels: number[]
+}
+export interface IndicatorRequest { id: string; params: Record<string, number>; key?: string }
+export interface IndicatorSeries { key: string; metadata: IndicatorMetadata; params: Record<string, number>; outputs: Record<string, (number | null)[]> }
+
+export interface ChartBar { time: number; open: number; high: number; low: number; close: number; volume: number; complete: boolean; hasAsk: boolean }
+export interface ChartData { symbol: string; timeframe: Timeframe; bars: ChartBar[]; indicators: IndicatorSeries[]; truncated: boolean }
+export interface ChartView { timeframe: Timeframe; limit?: number; indicators: IndicatorRequest[] }
+
+export interface ExecutionConfig {
+  accountCurrency: string; initialBalance: Dec; leverage: Dec; commissionPerLotPerSide: Dec
+  fallbackSpread: Dec; slippage: Dec; swapLongPerLot: Dec; swapShortPerLot: Dec; rolloverHourUtc: number
+  stopOutLevel: Dec; ambiguityPolicy: 'STOP_LOSS_FIRST' | 'TAKE_PROFIT_FIRST'; staticRates: Record<string, Dec>
+}
+export interface RiskLimits {
+  maxRiskPerTradePercent: Dec | null; maxDailyLossPercent: Dec | null; maxTradesPerDay: number | null
+  maxOpenPositions: number | null; maxTotalLots: Dec | null; maxEffectiveLeverage: Dec | null; requireStopLoss: boolean
+}
+export interface OrderRequest {
+  side: Side; type: OrderType; lots: Dec; price?: Dec | null; stopLoss?: Dec | null; takeProfit?: Dec | null
+  expiresAt?: number | null; source?: string; reason?: string
+}
+export interface PendingOrder { id: number; request: OrderRequest; createdAt: number }
+export interface Position {
+  id: number; side: Side; lots: Dec; entryPrice: Dec; entryTime: number; stopLoss: Dec | null; takeProfit: Dec | null
+  initialStopLoss: Dec | null; initialLots: Dec; entryCommission: Dec; swap: Dec; spreadAtEntry: Dec
+  askSource: 'DATA' | 'MODELED_SPREAD'; source: string; reason: string
+}
+export type ExitReason = 'STOP_LOSS' | 'TAKE_PROFIT' | 'MANUAL' | 'STRATEGY' | 'STOP_OUT' | 'END_OF_DATA'
+export interface Trade {
+  id: number; positionId: number; symbol: string; side: Side; lots: Dec
+  entryTime: number; entryPrice: Dec; exitTime: number; exitPrice: Dec; stopLoss: Dec | null; takeProfit: Dec | null
+  grossPnl: Dec; commission: Dec; swap: Dec; netPnl: Dec; riskAmount: Dec | null; rMultiple: Dec | null
+  exitReason: ExitReason; ambiguous: boolean; gapped: boolean; spreadAtEntry: Dec; askSource: 'DATA' | 'MODELED_SPREAD'
+  source: string; entryReason: string; exitNote: string
+}
+export interface AccountSnapshot {
+  time: number; currency: string; balance: Dec; equity: Dec; unrealizedPnl: Dec; realizedPnl: Dec
+  usedMargin: Dec; freeMargin: Dec; marginLevel: Dec | null; buyingPower: Dec
+}
+export interface ExecutionEvent { time: number; type: string; message: string; orderId: number | null; positionId: number | null }
+
+export interface ReplayConfig { symbol: string; startTime: number; execution: ExecutionConfig; limits: RiskLimits }
+export interface ReplayState {
+  id: string; name: string; symbol: string; config: ReplayConfig; time: number; cursor: number; startIndex: number
+  totalBars: number; finished: boolean; rangeEnd: number; chart: ChartData; account: AccountSnapshot
+  positions: { position: Position; unrealizedPnl: Dec }[]; orders: PendingOrder[]; trades: Trade[]; events: ExecutionEvent[]
+  quote: { bid: Dec; ask: Dec; spread: Dec } | null; messages: string[]
+}
+export interface ReplaySummary { id: string; name: string; symbol: string; startTime: number; time: number; updatedAt: number; trades: number; balance: Dec | null }
+
+export interface Coverage { symbol: string; bars: number; first: number | null; last: number | null; withAsk: number; sources: string[] }
+export interface DataGap { after: number; before: number; missingMinutes: number; expectedClosure: boolean }
+export interface CoverageResponse { coverage: Coverage; gaps: DataGap[]; missingGapCount: number }
+export interface ImportJob {
+  id: string; kind: string; symbol: string; description: string; status: 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+  done: number; total: number; inserted: number; duplicates: number; skipped: number; messages: string[]; startedAt: number; finishedAt: number | null
+}
+
+export interface SizingRequest {
+  symbol: string; accountCurrency?: string; equity: Dec; riskPercent: Dec; side: Side; entry: Dec; stopLoss: Dec
+  rewardRisk?: Dec | null; takeProfit?: Dec | null; leverage?: Dec; commissionPerLotPerSide?: Dec; spread?: Dec
+}
+export interface SizingResult {
+  ok: boolean; messages: string[]; riskBudget: Dec; lots: Dec; units: Dec; stopDistance: Dec; stopDistancePips: Dec
+  estimatedLoss: Dec; estimatedProfit: Dec | null; takeProfit: Dec | null; rewardRisk: Dec | null; requiredMargin: Dec
+  estimatedCosts: Dec; actualRiskPercent: Dec
+}
+
+export interface JournalEntry { notes: string; tags: string[]; followedPlan: boolean | null; mistakes: string; screenshots: string[] }
+export interface JournalTrade { key: string; source: string; sourceId: string; sourceName: string; trade: Trade; session: string; journal: JournalEntry }
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
+
+async function request<T>(method: string, path: string, body?: unknown, raw = false): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers: body !== undefined && !raw ? { 'Content-Type': 'application/json' } : undefined,
+      body: body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError('The local server is not reachable. Is it running?', 0)
+  }
+  if (res.status === 204) return undefined as T
+  const text = await res.text()
+  const data = text ? JSON.parse(text) : undefined
+  if (!res.ok) throw new ApiError(data?.error ?? `Request failed (${res.status})`, res.status)
+  return data as T
+}
+
+export const api = {
+  instruments: () => request<Instrument[]>('GET', '/instruments'),
+  saveInstrument: (i: Instrument) => request<Instrument>('PUT', `/instruments/${i.symbol}`, i),
+  indicators: () => request<IndicatorMetadata[]>('GET', '/indicators'),
+
+  chart: (symbol: string, view: ChartView, to?: number) => request<ChartData>('POST', `/market/${symbol}/chart`, { view, to }),
+  coverage: (symbol: string) => request<CoverageResponse>('GET', `/market/${symbol}/coverage`),
+  deleteBars: (symbol: string, from: number, to: number) => request<{ deleted: number }>('DELETE', `/market/${symbol}/bars?from=${from}&to=${to}`),
+
+  imports: () => request<ImportJob[]>('GET', '/imports'),
+  importCsv: (symbol: string, file: File, tz: string) =>
+    file.text().then(text => request<ImportJob>('POST', `/imports/csv?symbol=${symbol}&tz=${encodeURIComponent(tz)}&filename=${encodeURIComponent(file.name)}`, text, true)),
+  download: (symbol: string, from: string, to: string, refresh = false) => request<ImportJob>('POST', '/imports/download', { provider: 'dukascopy', symbol, from, to, refresh }),
+  cancelImport: (id: string) => request('POST', `/imports/${id}/cancel`),
+  retryImport: (id: string) => request<ImportJob>('POST', `/imports/${id}/retry`),
+
+  replays: () => request<ReplaySummary[]>('GET', '/replays'),
+  createReplay: (body: { name?: string; symbol: string; startTime: number; endTime?: number; historyDays?: number; execution?: Partial<ExecutionConfig>; limits?: Partial<RiskLimits> }) =>
+    request<ReplayState>('POST', '/replays', body),
+  deleteReplay: (id: string) => request('DELETE', `/replays/${id}`),
+  replayView: (id: string, view: ChartView) => request<ReplayState>('POST', `/replays/${id}/view`, { view }),
+  step: (id: string, view: ChartView, count: number, timeframe?: Timeframe) => request<ReplayState>('POST', `/replays/${id}/step`, { view, count, timeframe }),
+  jump: (id: string, view: ChartView, time: number) => request<ReplayState>('POST', `/replays/${id}/jump`, { view, time }),
+  restart: (id: string, view: ChartView) => request<ReplayState>('POST', `/replays/${id}/restart`, { view }),
+  submitOrder: (id: string, view: ChartView, order: OrderRequest) => request<ReplayState>('POST', `/replays/${id}/orders`, { view, order }),
+  cancelOrder: (id: string, view: ChartView, orderId: number) => request<ReplayState>('POST', `/replays/${id}/orders/${orderId}/cancel`, { view }),
+  modifyPosition: (id: string, view: ChartView, pid: number, stopLoss: Dec | null, takeProfit: Dec | null) =>
+    request<ReplayState>('POST', `/replays/${id}/positions/${pid}/modify`, { view, stopLoss, takeProfit }),
+  closePosition: (id: string, view: ChartView, pid: number, lots?: Dec) => request<ReplayState>('POST', `/replays/${id}/positions/${pid}/close`, { view, lots }),
+
+  size: (req: SizingRequest) => request<SizingResult>('POST', '/risk/size', req),
+
+  trades: (params: { symbol?: string; source?: string } = {}) =>
+    request<JournalTrade[]>('GET', `/trades?${new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][])}`),
+  saveJournal: (key: string, entry: JournalEntry) => request('PUT', `/trades/${encodeURIComponent(key)}/journal`, entry),
+
+  drawings: (symbol: string) => request<Drawing[]>('GET', `/drawings/${symbol}`),
+  saveDrawings: (symbol: string, d: Drawing[]) => request('PUT', `/drawings/${symbol}`, d),
+  settings: () => request<Record<string, unknown>>('GET', '/settings'),
+  saveSetting: (key: string, value: unknown) => request('PUT', `/settings/${key}`, value),
+}
+
+export type DrawingKind = 'hline' | 'vline' | 'trend' | 'rect' | 'zone' | 'fib' | 'long' | 'short' | 'text'
+export interface DrawingPoint { time: number; price: number }
+export interface Drawing { id: string; kind: DrawingKind; points: DrawingPoint[]; text?: string; color?: string }
