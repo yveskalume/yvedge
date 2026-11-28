@@ -116,7 +116,7 @@ function BacktestForm({ defs, onStarted }: { defs: StrategyDef[]; onStarted: (r:
         },
         limits: { maxOpenPositions: Number(maxPositions) || 1, maxRiskPerTradePercent: null, maxDailyLossPercent: null },
       },
-      validation: { mode: validation, inSamplePercent: inSample, folds },
+      validation: { mode: visual && validation === 'SENSITIVITY' ? 'NONE' : validation, inSamplePercent: inSample, folds },
     }
     try { onStarted(await strategyApi.startBacktest(req)) } catch (e) { setError((e as Error).message) }
   }
@@ -165,11 +165,13 @@ function BacktestForm({ defs, onStarted }: { defs: StrategyDef[]; onStarted: (r:
         <Field label="Validation">
           <select className="field" value={validation} onChange={e => setValidation(e.target.value as ValidationMode)}>
             <option value="NONE">None</option><option value="IN_OUT_OF_SAMPLE">In / out of sample</option><option value="WALK_FORWARD">Walk-forward windows</option>
+            {!visual && <option value="SENSITIVITY">Parameter sensitivity</option>}
           </select>
         </Field>
         {validation === 'IN_OUT_OF_SAMPLE' && <Field label="In-sample %"><input className="field num" type="number" min={10} max={90} value={inSample} onChange={e => setInSample(Number(e.target.value))} /></Field>}
         {validation === 'WALK_FORWARD' && <Field label="Windows"><input className="field num" type="number" min={2} max={12} value={folds} onChange={e => setFolds(Number(e.target.value))} /></Field>}
       </div>
+      {validation === 'SENSITIVITY' && <div className="label leading-snug">Re-runs the backtest with each numeric parameter changed by -20%, -10%, +10% and +20% (one at a time, up to 8 parameters). Takes several times longer.</div>}
       <Field label="Run name (optional)"><input className="field" value={name} onChange={e => setName(e.target.value)} /></Field>
       {error && <ErrorBox message={error} />}
       <button className="btn btn-primary justify-center" onClick={run}><Play size={13} />Run backtest</button>
@@ -466,7 +468,18 @@ function TradeInspector({ d, trade, onClose }: { d: BacktestDetail; trade: Trade
 }
 
 function Validation({ d }: { d: BacktestDetail }) {
-  if (d.segments.length === 0) return <Empty title="No validation segments">Run with in/out-of-sample or walk-forward validation to see results per chronological segment.</Empty>
+  if (d.segments.length === 0) return <Empty title="No validation segments">Run with in/out-of-sample, walk-forward or parameter sensitivity validation.</Empty>
+  if (d.segments[0].kind === 'SENSITIVITY') {
+    const base = d.result!.metrics
+    return (
+      <div className="flex flex-col gap-3">
+        <Notice>Each row changes one parameter and keeps the others at their base value, over the same window. A robust edge should not vanish or reverse when a parameter moves by 10-20%.</Notice>
+        <Panel title="Parameter sensitivity">
+          <SegmentTable rows={[{ label: 'Base parameters', sub: 'as configured', m: base }, ...d.segments.map(s => ({ label: s.label, sub: s.metrics.netProfit !== base.netProfit && Math.sign(Number(s.metrics.netProfit)) !== Math.sign(Number(base.netProfit)) ? 'net profit changes sign' : '', m: s.metrics }))]} />
+        </Panel>
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-3">
       <Notice>Each segment is an independent backtest with fresh capital on its own chronological window, using data before the window only for indicator warm-up. Consistent results across segments matter more than the best one.</Notice>

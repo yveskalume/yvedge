@@ -224,6 +224,20 @@ class WorkflowTest {
             assertEquals("COMPLETED", vDetail.jsonObject["run"]!!.str("status"), vDetail.toString().take(400))
             assertTrue(vDetail.jsonObject["result"]!!.jsonObject["trades"]!!.jsonArray.isNotEmpty())
 
+            // Parameter sensitivity: one-at-a-time variants of the chosen parameters.
+            val (sStatus, sRun) = json("POST", "/api/backtests", """{"config":{"strategyId":"ema-crossover","symbol":"EURUSD","from":$from,"to":$to,
+                "params":{"timeframe":2,"fast":10,"slow":30},"warmupDays":2,"limits":{"maxRiskPerTradePercent":"5"}},
+                "validation":{"mode":"SENSITIVITY","parameters":["fast","slow"]}}""")
+            assertEquals(HttpStatusCode.OK, sStatus, sRun.toString())
+            var sDetail: JsonElement
+            tries = 0
+            do { Thread.sleep(100); sDetail = json("GET", "/api/backtests/${sRun.str("id")}").second } while (sDetail.jsonObject["run"]!!.str("status") == "RUNNING" && tries++ < 600)
+            assertEquals("COMPLETED", sDetail.jsonObject["run"]!!.str("status"), sDetail.toString().take(400))
+            val variants = sDetail.jsonObject["segments"]!!.jsonArray
+            assertEquals(8, variants.size) // fast 8, 9, 11, 12 and slow 24, 27, 33, 36
+            assertTrue(variants.all { it.jsonObject["kind"]!!.jsonPrimitive.content == "SENSITIVITY" })
+            assertEquals(setOf("fast", "slow"), variants.map { it.jsonObject["parameter"]!!.jsonPrimitive.content }.toSet())
+
             // Pattern list for the workspace.
             val (pStatus, patterns) = json("POST", "/api/market/EURUSD/patterns", """{"view":{"timeframe":"M15"}}""")
             assertEquals(HttpStatusCode.OK, pStatus, patterns.toString())

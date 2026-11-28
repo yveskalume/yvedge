@@ -55,7 +55,7 @@ on real Dukascopy data for January 2024.
 | Strategy comparison | Done (side-by-side table of selected runs) |
 | Out-of-sample validation, walk-forward | Done (fixed-parameter segments; no optimiser) |
 | Visual strategy builder | Done: AND/OR/NOT groups, comparisons, crossovers, price and indicator operands on any timeframe with bars-ago, session and market-structure conditions, ATR or swing stops, early exits; versioned validated JSON with import/export; same engine as coded strategies (a test checks a rule-built EMA crossover matches the coded one exactly) |
-| Parameter sensitivity analysis | Not started (spec: later phase) |
+| Parameter sensitivity analysis | Done: one-at-a-time -20/-10/+10/+20% variants of up to 8 numeric parameters, with a warning when results flip sign or the profit factor moves by more than 50% |
 | Advanced journal | Partial (calendar, rule-adherence split; no per-tag/mistake analytics yet) |
 
 Also added beyond the roadmap: a strategy assistant in Market Replay that explains a strategy's

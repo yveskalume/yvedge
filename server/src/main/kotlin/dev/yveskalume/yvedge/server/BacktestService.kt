@@ -48,7 +48,7 @@ data class StrategyConfig(
 )
 
 @Serializable
-enum class ValidationMode { NONE, IN_OUT_OF_SAMPLE, WALK_FORWARD }
+enum class ValidationMode { NONE, IN_OUT_OF_SAMPLE, WALK_FORWARD, SENSITIVITY }
 
 @Serializable
 data class ValidationRequest(
@@ -57,6 +57,8 @@ data class ValidationRequest(
     val inSamplePercent: Int = 70,
     /** For WALK_FORWARD: number of consecutive, non-overlapping windows. */
     val folds: Int = 4,
+    /** For SENSITIVITY: parameters to vary (empty = every numeric parameter, at most 8). */
+    val parameters: List<String> = emptyList(),
 )
 
 @Serializable
@@ -67,7 +69,11 @@ data class BacktestRequest(
 )
 
 @Serializable
-data class SegmentResult(val label: String, val from: Long, val to: Long, val kind: String, val metrics: Metrics, val trades: Int)
+data class SegmentResult(
+    val label: String, val from: Long, val to: Long, val kind: String, val metrics: Metrics, val trades: Int,
+    /** For sensitivity variants: which parameter was changed, to what, and by how much (%). */
+    val parameter: String? = null, val value: Double? = null, val changePercent: Int? = null,
+)
 
 @Serializable
 data class BacktestRun(
@@ -181,15 +187,22 @@ class BacktestService(
             try {
                 val m1 = bars.load(instrument.symbol, cfg.from - cfg.warmupDays.coerceIn(0, 365) * DAY, cfg.to)
                 val segments = segmentsFor(cfg, request.validation)
-                val parts = 1 + segments.size
+                val variants = if (request.validation.mode == ValidationMode.SENSITIVITY) sensitivityVariants(def, cfg, request.validation) else emptyList()
+                val parts = 1 + segments.size + variants.size
                 val cancelled = { jobs[id]?.isCancelled == true }
-                val result = Backtester.run(instrument, m1, cfg, def, { p -> progress[id] = p / parts }, cancelled)
+                var result = Backtester.run(instrument, m1, cfg, def, { p -> progress[id] = p / parts }, cancelled)
                 val segmentResults = segments.mapIndexed { i, (label, kind, window) ->
                     val r = Backtester.run(instrument, m1, cfg.copy(from = window.first, to = window.second), def,
                         { p -> progress[id] = (i + 1 + p) / parts }, cancelled)
                     SegmentResult(label, window.first, window.second, kind, r.metrics, r.trades.size)
                 }
-                val stored = StoredResult(result, segmentResults)
+                val variantResults = variants.mapIndexed { i, v ->
+                    val r = Backtester.run(instrument, m1, cfg.copy(params = v.params), def,
+                        { p -> progress[id] = (1 + segments.size + i + p) / parts }, cancelled)
+                    SegmentResult(v.label, cfg.from, cfg.to, "SENSITIVITY", r.metrics, r.trades.size, v.parameter, v.value, v.changePercent)
+                }
+                sensitivityWarning(result.metrics, variantResults)?.let { result = result.copy(warnings = result.warnings + it) }
+                val stored = StoredResult(result, segmentResults + variantResults)
                 db.transaction { c ->
                     c.update("UPDATE backtests SET status = 'COMPLETED', summary = ?, result = ?, finished_at = ? WHERE id = ?",
                         AppJson.encodeToString(Metrics.serializer(), result.metrics), AppJson.encodeToString(StoredResult.serializer(), stored), System.currentTimeMillis(), id)
@@ -214,11 +227,48 @@ class BacktestService(
         if (strategyId == RuleStrategy.ID) RuleStrategy(rules ?: throw IllegalArgumentException("A visual strategy needs its rules"))
         else StrategyRegistry.get(strategyId) ?: throw IllegalArgumentException("Unknown strategy $strategyId")
 
+    private data class Variant(val label: String, val parameter: String, val value: Double, val changePercent: Int, val params: Map<String, Double>)
+
+    /** One-at-a-time variations of numeric parameters by -20%, -10%, +10%, +20% (rounded and clamped to bounds). */
+    private fun sensitivityVariants(def: StrategyDefinition, cfg: BacktestConfig, v: ValidationRequest): List<Variant> {
+        val base = def.resolve(cfg.params)
+        val numeric = def.parameters.filter { it.choices.isEmpty() && it.max > it.min && (v.parameters.isEmpty() || it.key in v.parameters) }.take(8)
+        require(numeric.isNotEmpty()) { "This strategy has no numeric parameters to vary" }
+        val out = mutableListOf<Variant>()
+        for (p in numeric) {
+            val b = base.getValue(p.key)
+            val seen = mutableSetOf(b)
+            for (pct in listOf(-20, -10, 10, 20)) {
+                var x = (b * (1 + pct / 100.0)).coerceIn(p.min, p.max)
+                if (p.integer) x = Math.round(x).toDouble()
+                if (!seen.add(x)) continue
+                val params = base + (p.key to x)
+                if (runCatching { def.create(params) }.isFailure) continue // e.g. fast >= slow
+                out += Variant("${p.label}: ${fmtParam(x)} (${if (pct > 0) "+" else ""}$pct%)", p.key, x, pct, params)
+            }
+        }
+        return out
+    }
+
+    private fun fmtParam(x: Double) = if (x % 1.0 == 0.0) x.toLong().toString() else "%.3f".format(x).trimEnd('0').trimEnd('.')
+
+    /** Flags strategies whose result flips sign or moves a lot when one parameter changes by 10-20%. */
+    private fun sensitivityWarning(base: Metrics, variants: List<SegmentResult>): String? {
+        if (variants.isEmpty()) return null
+        val baseNet = base.netProfit.signum()
+        val flips = variants.filter { it.metrics.netProfit.signum() != baseNet && it.metrics.trades > 0 }
+        val basePf = base.profitFactor.value?.toDouble()
+        val pfSwings = variants.filter { v -> val pf = v.metrics.profitFactor.value?.toDouble(); basePf != null && pf != null && kotlin.math.abs(pf - basePf) > 0.5 * basePf }
+        if (flips.isEmpty() && pfSwings.isEmpty()) return null
+        val names = (flips + pfSwings).mapNotNull { it.parameter }.distinct()
+        return "Highly sensitive to small parameter changes: ${flips.size} of ${variants.size} variants flip the sign of net profit and ${pfSwings.size} move the profit factor by more than 50% (parameters: ${names.joinToString()}). Treat the result as fragile."
+    }
+
     /** Chronological validation windows. Segments never overlap and never reorder time. */
     private fun segmentsFor(cfg: BacktestConfig, v: ValidationRequest): List<Triple<String, String, Pair<Long, Long>>> {
         val span = cfg.to - cfg.from
         return when (v.mode) {
-            ValidationMode.NONE -> emptyList()
+            ValidationMode.NONE, ValidationMode.SENSITIVITY -> emptyList()
             ValidationMode.IN_OUT_OF_SAMPLE -> {
                 val pct = v.inSamplePercent.coerceIn(10, 90)
                 val split = cfg.from + span * pct / 100 / DAY * DAY
