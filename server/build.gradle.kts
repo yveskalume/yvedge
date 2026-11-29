@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.kotlinSerialization)
     alias(libs.plugins.ktor)
+    alias(libs.plugins.protobuf)
     application
 }
 
@@ -25,6 +26,7 @@ dependencies {
     implementation(libs.logback.classic)
     implementation(libs.sqlite.jdbc)
     implementation(libs.xz)
+    implementation(libs.protobuf.java)
 
     testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.junit.jupiter)
@@ -34,6 +36,11 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+}
+
+// cTrader Open API messages (server/src/main/proto, MIT licensed by Spotware; see LICENSE-spotware.txt).
+protobuf {
+    protoc { artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.get()}" }
 }
 
 // The compiled web UI (web/dist) is bundled into the server jar so the whole app

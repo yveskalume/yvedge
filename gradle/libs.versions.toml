@@ -8,6 +8,8 @@ sqlite-jdbc = "3.54.1.0"
 xz = "1.12"
 ta4j = "0.22.6" # last release built for Java 21 (0.22.7+ require Java 25)
 junit = "5.13.4"
+protobuf = "4.36.2"
+protobufPlugin = "0.10.1"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
@@ -22,6 +24,7 @@ ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref 
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 xz = { module = "org.tukaani:xz", version.ref = "xz" }
+protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "protobuf" }
 ta4j-core = { module = "org.ta4j:ta4j-core", version.ref = "ta4j" }
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5", version.ref = "kotlin" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
@@ -30,3 +33,4 @@ junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "jun
 kotlinJvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ktor = { id = "io.ktor.plugin", version.ref = "ktor" }
+protobuf = { id = "com.google.protobuf", version.ref = "protobufPlugin" }

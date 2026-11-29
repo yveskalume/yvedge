@@ -148,6 +148,28 @@ class Database(val path: Path) {
             """
             ALTER TABLE strategy_configs ADD COLUMN spec TEXT
             """.trimIndent(),
+            """
+            CREATE TABLE live_setups (
+                id TEXT PRIMARY KEY,
+                dedupe_key TEXT NOT NULL UNIQUE,
+                created_at INTEGER NOT NULL,
+                data TEXT NOT NULL
+            );
+            CREATE TABLE live_trades (
+                id TEXT PRIMARY KEY,
+                created_at INTEGER NOT NULL,
+                data TEXT NOT NULL
+            );
+            CREATE TABLE notifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                time INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                setup_id TEXT,
+                telegram TEXT
+            )
+            """.trimIndent(),
         )
     }
 }

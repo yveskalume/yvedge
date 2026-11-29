@@ -72,6 +72,16 @@ class BarStore(private val db: Database) {
             ?: c.query("SELECT MIN(time) FROM bars WHERE symbol = ? AND time < ?", symbol, before) { rs -> rs.getLong(1).takeUnless { rs.wasNull() } }.firstOrNull()
     }
 
+    /** Open time of the first bar at or after [time], if any. */
+    fun timeAfter(symbol: String, time: Long): Long? = db.read { c ->
+        c.query("SELECT MIN(time) FROM bars WHERE symbol = ? AND time >= ?", symbol, time) { rs -> rs.getLong(1).takeUnless { rs.wasNull() } }.firstOrNull()
+    }
+
+    /** Open time of the last stored bar, if any. */
+    fun lastTime(symbol: String): Long? = db.read { c ->
+        c.query("SELECT MAX(time) FROM bars WHERE symbol = ?", symbol) { rs -> rs.getLong(1).takeUnless { rs.wasNull() } }.firstOrNull()
+    }
+
     fun coverage(symbol: String): Coverage = db.read { c ->
         c.query("SELECT COUNT(*), MIN(time), MAX(time), COUNT(ao) FROM bars WHERE symbol = ?", symbol) { rs ->
             val n = rs.getLong(1)

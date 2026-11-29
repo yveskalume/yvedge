@@ -12,6 +12,7 @@ import dev.yveskalume.yvedge.core.market.aggregate
 import dev.yveskalume.yvedge.core.risk.PositionSizer
 import dev.yveskalume.yvedge.core.risk.SizingRequest
 import dev.yveskalume.yvedge.server.db.JournalEntry
+import dev.yveskalume.yvedge.server.live.liveRoutes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -213,6 +214,9 @@ fun Application.module(ctx: AppContext) {
             get("/backtests/{id}") { call.respond(ctx.backtests.get(call.id())) }
             post("/backtests/{id}/cancel") { call.respond(mapOf("cancelled" to ctx.backtests.cancel(call.id()))) }
             delete("/backtests/{id}") { ctx.backtests.delete(call.id()); call.respond(HttpStatusCode.NoContent) }
+
+            // ---------------------------------------------------------------- live market (Phase 5)
+            liveRoutes(ctx)
 
             // ---------------------------------------------------------------- risk
             post("/risk/size") {
