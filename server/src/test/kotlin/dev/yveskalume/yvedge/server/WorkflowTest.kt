@@ -264,6 +264,40 @@ class WorkflowTest {
     }
 
     @Test
+    fun `validation segment without data is reported as not evaluated instead of failing the run`() {
+        val dir = Files.createTempDirectory("yvedge-test")
+        testApplication {
+            val ctx = AppContext(dir, providers = emptyList())
+            application { module(ctx) }
+            val jobId = AppJson.parseToJsonElement(client.post("/api/imports/csv?symbol=EURUSD") { setBody(randomCsv(12)) }.bodyAsText()).str("id")
+            var job: JsonElement
+            do { Thread.sleep(50); job = json("GET", "/api/imports/$jobId").second } while (job.str("status") == "RUNNING")
+            assertEquals("COMPLETED", job.str("status"))
+
+            // Data covers days 0-11 only; a 50/50 split of days 2-30 leaves the out-of-sample half (16-30) empty.
+            val from = day0 + 2 * 86_400_000L
+            val to = day0 + 30 * 86_400_000L
+            for ((mode, expected) in listOf("IN_OUT_OF_SAMPLE" to listOf(true, false), "WALK_FORWARD" to listOf(true, true, false, false))) {
+                val (_, started) = json("POST", "/api/backtests", """{"config":{"strategyId":"ema-crossover","symbol":"EURUSD","from":$from,"to":$to,
+                    "params":{"timeframe":2,"fast":10,"slow":30},"warmupDays":2},
+                    "validation":{"mode":"$mode","inSamplePercent":50,"folds":4}}""")
+                val id = started.str("id")
+                var detail: JsonElement
+                var tries = 0
+                do { Thread.sleep(100); detail = json("GET", "/api/backtests/$id").second } while (detail.jsonObject["run"]!!.str("status") == "RUNNING" && tries++ < 300)
+                assertEquals("COMPLETED", detail.jsonObject["run"]!!.str("status"), detail.toString().take(500))
+                val segments = detail.jsonObject["segments"]!!.jsonArray.map { it.jsonObject }
+                assertEquals(expected, segments.map { it["metrics"] !is kotlinx.serialization.json.JsonNull }, mode)
+                segments.filter { it["metrics"] is kotlinx.serialization.json.JsonNull }.forEach {
+                    assertEquals(0, it["trades"]!!.jsonPrimitive.content.toInt())
+                    assertTrue(it["note"]!!.jsonPrimitive.content.contains("no EURUSD data"), it.toString())
+                }
+            }
+            ctx.db.close()
+        }
+    }
+
+    @Test
     fun `rejects bad input with readable errors`() {
         val dir = Files.createTempDirectory("yvedge-test")
         testApplication {

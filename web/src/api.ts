@@ -219,7 +219,7 @@ export interface BacktestResult {
 export type ValidationMode = 'NONE' | 'IN_OUT_OF_SAMPLE' | 'WALK_FORWARD' | 'SENSITIVITY'
 export interface BacktestRequest { name: string; config: BacktestConfig; validation: { mode: ValidationMode; inSamplePercent: number; folds: number; parameters?: string[] } }
 export interface BacktestRun { id: string; name: string; request: BacktestRequest; status: 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'; progress: number; error: string | null; summary: Metrics | null; createdAt: number; finishedAt: number | null }
-export interface SegmentResult { label: string; from: number; to: number; kind: string; metrics: Metrics; trades: number; parameter: string | null; value: number | null; changePercent: number | null }
+export interface SegmentResult { label: string; from: number; to: number; kind: string; metrics: Metrics | null; trades: number; parameter: string | null; value: number | null; changePercent: number | null; note?: string | null }
 export interface BacktestDetail { run: BacktestRun; result: BacktestResult | null; segments: SegmentResult[] }
 
 export const strategyApi = {
