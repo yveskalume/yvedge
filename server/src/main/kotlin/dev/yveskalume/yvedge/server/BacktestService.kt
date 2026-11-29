@@ -71,9 +71,13 @@ data class BacktestRequest(
 
 @Serializable
 data class SegmentResult(
-    val label: String, val from: Long, val to: Long, val kind: String, val metrics: Metrics, val trades: Int,
+    val label: String, val from: Long, val to: Long, val kind: String,
+    /** Null when the segment was not evaluated (see [note]), never zeros that would read as a flat result. */
+    val metrics: Metrics?, val trades: Int,
     /** For sensitivity variants: which parameter was changed, to what, and by how much (%). */
     val parameter: String? = null, val value: Double? = null, val changePercent: Int? = null,
+    /** Why the segment was not evaluated, e.g. no stored data inside its window. */
+    val note: String? = null,
 )
 
 @Serializable
@@ -196,6 +200,12 @@ class BacktestService(
                 val cal = if (cfg.newsFilter.enabled) calendar?.snapshot(cfg.from, cfg.to) ?: CalendarData.EMPTY else CalendarData.EMPTY
                 var result = Backtester.run(instrument, m1, cfg, def, { p -> progress[id] = p / parts }, cancelled, cal)
                 val segmentResults = segments.mapIndexed { i, (label, kind, window) ->
+                    // An empty window (e.g. the out-of-sample part lies beyond the imported data) must not
+                    // fail the whole run; it is reported as not evaluated.
+                    if (m1.none { it.time >= window.first && it.time < window.second }) {
+                        return@mapIndexed SegmentResult(label, window.first, window.second, kind, null, 0,
+                            note = "Not evaluated: no ${instrument.symbol} data inside this window. Import data for it to validate the strategy here.")
+                    }
                     val r = Backtester.run(instrument, m1, cfg.copy(from = window.first, to = window.second), def,
                         { p -> progress[id] = (i + 1 + p) / parts }, cancelled, cal)
                     SegmentResult(label, window.first, window.second, kind, r.metrics, r.trades.size)
@@ -260,9 +270,9 @@ class BacktestService(
     private fun sensitivityWarning(base: Metrics, variants: List<SegmentResult>): String? {
         if (variants.isEmpty()) return null
         val baseNet = base.netProfit.signum()
-        val flips = variants.filter { it.metrics.netProfit.signum() != baseNet && it.metrics.trades > 0 }
+        val flips = variants.filter { v -> val m = v.metrics; m != null && m.netProfit.signum() != baseNet && m.trades > 0 }
         val basePf = base.profitFactor.value?.toDouble()
-        val pfSwings = variants.filter { v -> val pf = v.metrics.profitFactor.value?.toDouble(); basePf != null && pf != null && kotlin.math.abs(pf - basePf) > 0.5 * basePf }
+        val pfSwings = variants.filter { v -> val pf = v.metrics?.profitFactor?.value?.toDouble(); basePf != null && pf != null && kotlin.math.abs(pf - basePf) > 0.5 * basePf }
         if (flips.isEmpty() && pfSwings.isEmpty()) return null
         val names = (flips + pfSwings).mapNotNull { it.parameter }.distinct()
         return "Highly sensitive to small parameter changes: ${flips.size} of ${variants.size} variants flip the sign of net profit and ${pfSwings.size} move the profit factor by more than 50% (parameters: ${names.joinToString()}). Treat the result as fragile."

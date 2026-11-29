@@ -110,7 +110,9 @@ Every number YvEdge produces depends on these rules. They are implemented in
   version, so a run can be reproduced and identical inputs recognised.
 - Validation segments (in/out-of-sample, walk-forward) are independent backtests with fresh
   capital on consecutive, non-overlapping windows. There is no parameter optimisation, so
-  walk-forward here evaluates stability of fixed parameters over time.
+  walk-forward here evaluates stability of fixed parameters over time. A segment whose window
+  holds no stored M1 data is reported as not evaluated (no metrics, with a note) instead of
+  failing the whole run or showing zeros that would read as a flat result.
 - Parameter sensitivity re-runs the full window with one numeric parameter at a time changed by
   -20%, -10%, +10% and +20% (rounded for integer parameters, clamped to bounds, invalid
   combinations skipped). A warning is added when a variant flips the sign of net profit or moves

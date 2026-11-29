@@ -486,7 +486,7 @@ function Validation({ d }: { d: BacktestDetail }) {
       <div className="flex flex-col gap-3">
         <Notice>Each row changes one parameter and keeps the others at their base value, over the same window. A robust edge should not vanish or reverse when a parameter moves by 10-20%.</Notice>
         <Panel title="Parameter sensitivity">
-          <SegmentTable rows={[{ label: 'Base parameters', sub: 'as configured', m: base }, ...d.segments.map(s => ({ label: s.label, sub: s.metrics.netProfit !== base.netProfit && Math.sign(Number(s.metrics.netProfit)) !== Math.sign(Number(base.netProfit)) ? 'net profit changes sign' : '', m: s.metrics }))]} />
+          <SegmentTable rows={[{ label: 'Base parameters', sub: 'as configured', m: base }, ...d.segments.map(s => ({ label: s.label, sub: s.metrics && s.metrics.netProfit !== base.netProfit && Math.sign(Number(s.metrics.netProfit)) !== Math.sign(Number(base.netProfit)) ? 'net profit changes sign' : '', m: s.metrics, note: s.note }))]} />
         </Panel>
       </div>
     )
@@ -495,19 +495,20 @@ function Validation({ d }: { d: BacktestDetail }) {
     <div className="flex flex-col gap-3">
       <Notice>Each segment is an independent backtest with fresh capital on its own chronological window, using data before the window only for indicator warm-up. Consistent results across segments matter more than the best one.</Notice>
       <Panel title="Segments">
-        <SegmentTable rows={d.segments.map(s => ({ label: s.label, sub: `${formatDate(s.from, 'UTC')} to ${formatDate(s.to - 1, 'UTC')}`, m: s.metrics }))} />
+        <SegmentTable rows={d.segments.map(s => ({ label: s.label, sub: `${formatDate(s.from, 'UTC')} to ${formatDate(s.to - 1, 'UTC')}`, m: s.metrics, note: s.note }))} />
       </Panel>
     </div>
   )
 }
 
-function SegmentTable({ rows }: { rows: { label: string; sub: string; m: Metrics }[] }) {
+function SegmentTable({ rows }: { rows: { label: string; sub: string; m: Metrics | null; note?: string | null }[] }) {
   return (
     <table className="data-table">
       <thead><tr><th>Run</th><th className="text-right">Trades</th><th className="text-right">Net</th><th className="text-right">Return</th><th className="text-right">Win rate</th><th className="text-right">Profit factor</th><th className="text-right">Expectancy</th><th className="text-right">Avg R</th><th className="text-right">Max DD</th><th className="text-right">Sharpe</th><th className="text-right">Costs</th></tr></thead>
       <tbody>{rows.map((x, i) => (
         <tr key={i}>
           <td><div>{x.label}</div><div className="label">{x.sub}</div></td>
+          {x.m === null ? <td colSpan={10} className="warn whitespace-normal">{x.note ?? 'Not evaluated'}</td> : <>
           <td className="num text-right">{x.m.trades}</td>
           <td className={`num text-right ${signClass(x.m.netProfit)}`}>{formatMoney(x.m.netProfit)}</td>
           <td className="num text-right">{m(x.m.totalReturnPercent, '%')}</td>
@@ -518,6 +519,7 @@ function SegmentTable({ rows }: { rows: { label: string; sub: string; m: Metrics
           <td className="num text-right down">{m(x.m.maxDrawdownPercent, '%')}</td>
           <td className="num text-right">{m(x.m.sharpe)}</td>
           <td className="num text-right">{formatMoney(String(Math.abs(Number(x.m.totalCommission)) + Number(x.m.estimatedSpreadCost)))}</td>
+          </>}
         </tr>
       ))}</tbody>
     </table>
