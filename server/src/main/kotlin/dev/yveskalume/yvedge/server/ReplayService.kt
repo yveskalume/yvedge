@@ -81,6 +81,9 @@ data class ReplayState(
 
 class NotFoundException(message: String) : RuntimeException(message)
 
+/** The request is valid but cannot be carried out in the current state (e.g. no feed connected). */
+class ConflictException(message: String) : RuntimeException(message)
+
 @Serializable
 data class AssistantRequest(
     val strategyId: String,

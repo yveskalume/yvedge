@@ -337,6 +337,58 @@ export const liveApi = {
   closeTrade: (id: string, body: { exitPrice: Dec; exitTime: number; commission: Dec; swap: Dec; notes?: string }) => request<LiveTradeRecord>('POST', `/live/trades/${id}/close`, body),
 }
 
+// ---------------------------------------------------------------------------------- live paper trading
+
+export type PaperStatus = 'ACTIVE' | 'STOPPING' | 'STOPPED'
+export type PaperFeed = 'simulated' | 'live'
+export interface PaperStrategy { name: string; strategyId: string; params: Record<string, number>; rules?: RuleStrategySpec | null }
+export interface PaperConfig {
+  symbol: string; execution: ExecutionConfig; limits: RiskLimits; riskPercent: Dec; strategy: PaperStrategy | null; lookbackDays: number; newsFilter: NewsFilterConfig
+}
+export interface PaperAccountMeta { id: string; name: string; symbol: string; feed: PaperFeed; provider: string; startedAt: number; createdAt: number }
+export interface PaperSummary {
+  meta: PaperAccountMeta; status: PaperStatus; strategyName: string | null; lastBarTime: number | null
+  balance: Dec; equity: Dec; openPositions: number; trades: number; netProfit: Dec
+}
+export type PaperCommand =
+  | { kind: 'submit'; request: OrderRequest }
+  | { kind: 'cancel'; orderId: number }
+  | { kind: 'modify'; positionId: number; stopLoss: Dec | null; takeProfit: Dec | null }
+  | { kind: 'close'; positionId: number; lots: Dec | null }
+  | { kind: 'strategy'; decision: { kind: string; side?: Side }; source: string; reason: string }
+  | { kind: 'note'; text: string }
+  | { kind: 'stop'; reason: string }
+export interface PaperActionResult { seq: number; requestedAt: number; appliedAt: number; kind: string; ok: boolean; message: string }
+export interface PaperState {
+  meta: PaperAccountMeta; config: PaperConfig; status: PaperStatus; simulated: boolean; feedConnected: boolean; feedNote: string | null
+  feedTime: number; firstBarTime: number; lastBarTime: number | null; barsProcessed: number; recoveredBars: number
+  account: AccountSnapshot; positions: { position: Position; unrealizedPnl: Dec }[]; orders: PendingOrder[]
+  queued: { seq: number; requestedAt: number; at: number; command: PaperCommand }[]
+  results: PaperActionResult[]; trades: Trade[]; events: ExecutionEvent[]
+  gaps: { from: number; to: number; marketMinutes: number }[]
+  watch: { evaluatedAt: number; state: string; conditions: Condition[] } | null
+  quote: { bid: number; ask: number; time: number } | null
+  warnings: string[]
+}
+export interface PaperPerformance { equity: { time: number; balance: Dec; equity: Dec }[]; metrics: Metrics; from: number; to: number }
+export interface CreatePaperAccount {
+  name: string; symbol: string; execution: Partial<ExecutionConfig>; limits: Partial<RiskLimits>; riskPercent: Dec
+  strategy: PaperStrategy | null; lookbackDays: number; newsFilter: NewsFilterConfig
+}
+
+export const paperApi = {
+  list: () => request<PaperSummary[]>('GET', '/paper'),
+  create: (r: CreatePaperAccount) => request<PaperState>('POST', '/paper', r),
+  state: (id: string) => request<PaperState>('GET', `/paper/${id}`),
+  performance: (id: string) => request<PaperPerformance>('GET', `/paper/${id}/performance`),
+  remove: (id: string) => request('DELETE', `/paper/${id}`),
+  submit: (id: string, o: OrderRequest) => request<PaperState>('POST', `/paper/${id}/orders`, o),
+  cancel: (id: string, orderId: number) => request<PaperState>('POST', `/paper/${id}/orders/${orderId}/cancel`),
+  modify: (id: string, positionId: number, stopLoss: Dec | null, takeProfit: Dec | null) => request<PaperState>('POST', `/paper/${id}/positions/${positionId}/modify`, { stopLoss, takeProfit }),
+  close: (id: string, positionId: number, lots?: Dec | null) => request<PaperState>('POST', `/paper/${id}/positions/${positionId}/close`, { lots: lots ?? null }),
+  stop: (id: string) => request<PaperState>('POST', `/paper/${id}/stop`),
+}
+
 // ------------------------------------------------------------------------------------ economic calendar
 
 export type Impact = 'LOW' | 'MEDIUM' | 'HIGH'

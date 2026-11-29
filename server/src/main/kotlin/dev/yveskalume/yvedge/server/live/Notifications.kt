@@ -13,7 +13,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 
 @Serializable
-enum class NotificationKind { SETUP_CONFIRMED, SETUP_EXPIRED, SETUP_INVALIDATED, CONNECTION, INFO }
+enum class NotificationKind { SETUP_CONFIRMED, SETUP_EXPIRED, SETUP_INVALIDATED, CONNECTION, INFO, PAPER }
 
 @Serializable
 data class AppNotification(

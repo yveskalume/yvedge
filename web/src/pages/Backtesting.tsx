@@ -227,7 +227,7 @@ function RunDetail({ run, onDeleted }: { run: BacktestRun; onDeleted: () => void
   )
 }
 
-function MetricsGrid({ mt }: { mt: Metrics }) {
+export function MetricsGrid({ mt }: { mt: Metrics }) {
   return (
     <div className="grid grid-cols-3 gap-x-8">
       <div>
@@ -305,7 +305,7 @@ function Overview({ d }: { d: BacktestDetail }) {
   )
 }
 
-function SimpleChart({ series, height = 260 }: { series: { name: string; color: string; data: { time: number; value: number }[]; area?: boolean }[]; height?: number }) {
+export function SimpleChart({ series, height = 260 }: { series: { name: string; color: string; data: { time: number; value: number }[]; area?: boolean }[]; height?: number }) {
   const ref = useRef<HTMLDivElement>(null)
   const { settings } = useApp()
   useEffect(() => {

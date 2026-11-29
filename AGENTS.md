@@ -61,6 +61,10 @@ Run `./gradlew test` and `cd web && npm test && npx tsc --noEmit` before every c
   in an exception message; the API only reports whether each one is saved.
 - Anything from `SimulatedLiveProvider` is labelled simulated in the UI and is never written to the
   bar store. Live trades (`live_trades`, journal source `live`) stay apart from simulated ones.
+- Paper accounts (`PaperAccount`, journal source `paper`) are simulated execution on live bars.
+  Commands take effect at the next minute boundary (`PaperAccount.effectiveTime`); never apply one
+  to the minute in progress. An account only takes bars from the feed kind it was created on, and
+  must stay a pure function of its stored bars and actions (see `PaperAccountTest`).
 - Alerts only for fresh signals (signal candle closed at most 2 minutes ago).
 
 ## Conventions
@@ -86,7 +90,8 @@ Run `./gradlew test` and `cd web && npm test && npx tsc --noEmit` before every c
   import -> strategy -> backtest -> inspect -> metrics over HTTP.
 - `web/e2e/workflow.spec.ts` (replay -> trade -> journal), `web/e2e/backtest.spec.ts`
   (strategy config -> backtest -> inspect -> validation) and `web/e2e/live.spec.ts` (simulated
-  feed -> scanner -> setup -> record manual trade -> journal) and `web/e2e/calendar.spec.ts`
+  feed -> scanner -> setup -> record manual trade -> journal) `web/e2e/paper.spec.ts` (simulated feed -> paper account -> order -> close -> journal) and
+  `web/e2e/calendar.spec.ts`
   (calendar CSV -> week view -> news-filtered backtest) run in a real browser against one
   server and data directory, so each spec uses its own date range (the calendar spec reuses the
   sample's January 2024 days; its calendar only affects runs with the news filter on).
