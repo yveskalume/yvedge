@@ -86,7 +86,11 @@ Run `./gradlew test` and `cd web && npm test && npx tsc --noEmit` before every c
   import -> strategy -> backtest -> inspect -> metrics over HTTP.
 - `web/e2e/workflow.spec.ts` (replay -> trade -> journal), `web/e2e/backtest.spec.ts`
   (strategy config -> backtest -> inspect -> validation) and `web/e2e/live.spec.ts` (simulated
-  feed -> scanner -> setup -> record manual trade -> journal) run in a real browser against one
-  server and data directory, so each spec uses its own date range.
+  feed -> scanner -> setup -> record manual trade -> journal) and `web/e2e/calendar.spec.ts`
+  (calendar CSV -> week view -> news-filtered backtest) run in a real browser against one
+  server and data directory, so each spec uses its own date range (the calendar spec reuses the
+  sample's January 2024 days; its calendar only affects runs with the news filter on).
+- News filter code needs a test where no calendar covers the period, asserting NOT EVALUATED
+  rather than "clear" (see `NewsFilterTest`).
 - Live code is tested without network: `FakeCTraderServer` speaks the framed protobuf protocol,
   `FakeProvider` drives `LiveMarketService` with a controlled clock.

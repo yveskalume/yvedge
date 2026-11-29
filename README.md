@@ -46,7 +46,11 @@ on 127.0.0.1 because there is no authentication.
    when data is stale, the spread is wide or the market is closed. YvEdge never places orders:
    you trade at your broker and record the fill. Notifications in-app, on the desktop and on
    Telegram.
-6. **Trading Journal**: every simulated trade is recorded; add notes, tags, screenshots and
+6. **Calendar** (optional): import an economic calendar CSV or fetch this week's events, see
+   the trading sessions in your time zone, and turn on the news filter in a backtest or the
+   scanner to skip entries around scheduled releases. Periods without calendar data are reported
+   as "not evaluated", never as "no news".
+7. **Trading Journal**: every simulated trade is recorded; add notes, tags, screenshots and
    whether you followed your rules. Export to CSV.
 
 ## Development
@@ -67,7 +71,7 @@ See `AGENTS.md` for conventions and correctness rules.
 | `doc/PRODUCT.md` | Product requirements |
 | `doc/ARCHITECTURE.md` | Modules, data flow, domain model, API |
 | `doc/SIMULATION.md` | Execution model and every simulation assumption |
-| `doc/DATA_SOURCES.md` | Dukascopy and CSV import, cTrader live setup, formats, terms |
+| `doc/DATA_SOURCES.md` | Dukascopy and CSV import, cTrader live setup, economic calendar, formats, terms |
 | `doc/STRATEGIES.md` | Reference strategies and their exact rules |
 | `doc/CUSTOM_INDICATORS.md` | Writing an indicator |
 | `doc/CUSTOM_STRATEGIES.md` | Writing a strategy |

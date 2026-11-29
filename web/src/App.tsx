@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BookOpen, Database, FlaskConical, History, LayoutDashboard, Settings as SettingsIcon, Workflow, Moon, Sun, X, WifiOff, Radio } from 'lucide-react'
+import { BookOpen, CalendarDays, Database, FlaskConical, History, LayoutDashboard, Settings as SettingsIcon, Workflow, Moon, Sun, X, WifiOff, Radio } from 'lucide-react'
 import { api, liveApi, type IndicatorMetadata, type Instrument } from './api'
 import { AppCtx, type AppSettings, Loading, usePersistentState } from './ui'
 import { Workspace } from './pages/Workspace'
@@ -10,6 +10,7 @@ import { Settings } from './pages/Settings'
 import { Strategies } from './pages/Strategies'
 import { Backtesting } from './pages/Backtesting'
 import { Live } from './pages/Live'
+import { Calendar } from './pages/Calendar'
 
 const PAGES = [
   { id: 'workspace', label: 'Workspace', icon: LayoutDashboard },
@@ -19,6 +20,7 @@ const PAGES = [
   { id: 'live', label: 'Live', icon: Radio },
   { id: 'journal', label: 'Trading Journal', icon: BookOpen },
   { id: 'data', label: 'Market Data', icon: Database },
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ] as const
 type PageId = typeof PAGES[number]['id']
@@ -156,6 +158,7 @@ export function App() {
               {page === 'live' && <Live />}
               {page === 'journal' && <Journal />}
               {page === 'data' && <MarketData />}
+              {page === 'calendar' && <Calendar />}
               {page === 'settings' && <Settings />}
             </AppCtx.Provider>
           )}

@@ -1,6 +1,12 @@
 package dev.yveskalume.yvedge.core.backtest
 
 import dev.yveskalume.yvedge.core.BigDecimalAsString
+import dev.yveskalume.yvedge.core.calendar.CalendarCoverage
+import dev.yveskalume.yvedge.core.calendar.CalendarData
+import dev.yveskalume.yvedge.core.calendar.NewsCheck
+import dev.yveskalume.yvedge.core.calendar.NewsFilter
+import dev.yveskalume.yvedge.core.calendar.NewsFilterConfig
+import dev.yveskalume.yvedge.core.calendar.NewsStatus
 import dev.yveskalume.yvedge.core.execution.ExecutionConfig
 import dev.yveskalume.yvedge.core.execution.ExitReason
 import dev.yveskalume.yvedge.core.execution.OrderRequest
@@ -44,6 +50,8 @@ data class BacktestConfig(
     val warmupDays: Int = 30,
     /** Rules of a visual strategy when [strategyId] is "rule-builder". */
     val rules: dev.yveskalume.yvedge.core.strategy.RuleStrategySpec? = null,
+    /** Skips new entries around scheduled economic events (disabled by default). */
+    val newsFilter: NewsFilterConfig = NewsFilterConfig(),
 )
 
 @Serializable
@@ -59,6 +67,38 @@ data class EntryContext(
     val conditions: List<Condition>,
     val indicatorValues: Map<String, Double?>,
     val regime: String,
+    /** News filter result for this entry, when the filter was enabled. */
+    val news: NewsCheck? = null,
+)
+
+/** One entry signal the news filter blocked or could not evaluate. */
+@Serializable
+data class NewsFilterEntry(
+    val time: Long,
+    val status: NewsStatus,
+    val reason: String,
+    /** Whether the entry was skipped (always for BLOCKED; for NOT_EVALUATED per policy). */
+    val skipped: Boolean,
+    val eventTime: Long? = null,
+    val eventTitle: String? = null,
+    val eventCurrency: String? = null,
+)
+
+@Serializable
+data class NewsFilterReport(
+    val config: NewsFilterConfig,
+    val currencies: List<String>,
+    /** Entry signals the filter looked at. */
+    val entrySignals: Int,
+    val blocked: Int,
+    val notEvaluated: Int,
+    /** Entries skipped because the filter could not be evaluated (policy SKIP_ENTRY). */
+    val skippedNotEvaluated: Int,
+    /** Share of the test window covered by calendar data for every currency (0..100). */
+    val windowCoveragePercent: Double,
+    /** Calendar imports overlapping the test window. */
+    val coverage: List<CalendarCoverage>,
+    val entries: List<NewsFilterEntry>,
 )
 
 @Serializable
@@ -92,6 +132,7 @@ data class BacktestResult(
     val log: List<DecisionLogEntry>,
     val rejectedOrders: List<String>,
     val assumptions: List<String>,
+    val newsFilter: NewsFilterReport? = null,
 )
 
 class BacktestCancelledException : RuntimeException("Backtest cancelled")
@@ -121,8 +162,12 @@ object Backtester {
         strategy: StrategyDefinition,
         progress: (Double) -> Unit = {},
         cancelled: () -> Boolean = { false },
+        /** Economic calendar for the news filter; only read when [BacktestConfig.newsFilter] is enabled. */
+        calendar: CalendarData = CalendarData.EMPTY,
     ): BacktestResult {
         require(config.to > config.from) { "The end of the test window must be after its start" }
+        if (config.newsFilter.enabled) config.newsFilter.validate()
+        val news = NewsTracker(config.newsFilter, calendar, instrument)
         val params = strategy.resolve(config.params)
         val instance = strategy.create(params)
         val entryTf = strategy.entryTimeframe(params)
@@ -182,10 +227,21 @@ object Backtester {
             val evaluation = instance.evaluate(ctx)
             val actions = mutableListOf<String>()
             for (d in evaluation.decisions) {
+                var newsCheck: NewsCheck? = null
+                if (d is Decision.Enter && config.newsFilter.enabled) {
+                    val check = news.check(now)
+                    if (check.blocksEntry(config.newsFilter)) {
+                        val what = if (check.status == NewsStatus.BLOCKED) "news blackout" else "news filter could not be evaluated"
+                        rejected += "${java.time.Instant.ofEpochMilli(now)}: ${d.side} entry skipped: $what: ${check.reason}"
+                        actions += "${d.side} entry skipped ($what): ${check.reason}"
+                        continue
+                    }
+                    newsCheck = check
+                }
                 actions += apply(d, broker, instrument, config, strategy, evaluation.summary(), rejected, now)?.also { id ->
                     if (id.startsWith("#")) {
                         val orderId = id.drop(1).toLong()
-                        contexts[orderId] = EntryContext(now, evaluation.conditions, snapshotIndicators(views, entryTf), regime(views.getValue(Timeframe.H4)))
+                        contexts[orderId] = EntryContext(now, evaluation.conditions, snapshotIndicators(views, entryTf), regime(views.getValue(Timeframe.H4)), newsCheck)
                     }
                 } ?: continue
             }
@@ -215,6 +271,7 @@ object Backtester {
             requestedTo = config.to,
         )
         val trades = broker.trades
+        val newsReport = news.report(config.from, config.to)
         val metrics = MetricsCalculator.compute(config.execution.initialBalance, trades, equity, config.from, config.to, instrument, drawdown)
         val analytics = AnalyticsCalculator.compute(trades, contexts, config.execution.initialBalance)
         return BacktestResult(
@@ -229,11 +286,67 @@ object Backtester {
             equity = equity,
             metrics = metrics,
             analytics = analytics,
-            warnings = Warnings.compute(metrics, trades, coverage),
+            warnings = Warnings.compute(metrics, trades, coverage) + newsWarnings(newsReport),
             log = log,
             rejectedOrders = rejected.take(500),
-            assumptions = ASSUMPTIONS,
+            assumptions = ASSUMPTIONS + (newsReport?.let { listOf(newsAssumption(it.config)) } ?: emptyList()),
+            newsFilter = newsReport,
         )
+    }
+
+    fun newsAssumption(c: NewsFilterConfig): String =
+        "News filter: no new entries from ${c.minutesBefore} min before to ${c.minutesAfter} min after each scheduled ${c.minImpact.name.lowercase()}+ impact event" +
+            (if (c.categories.isNotEmpty()) " in ${c.categories.joinToString()}" else "") +
+            ". Event times are taken from the imported calendar and assumed known in advance; released values are never used; open positions are not closed before events."
+
+    private fun newsWarnings(r: NewsFilterReport?): List<String> {
+        if (r == null) return emptyList()
+        val out = mutableListOf<String>()
+        if (r.windowCoveragePercent <= 0.0) {
+            out += "News filter could not be evaluated: no economic calendar data covers this test window for ${r.currencies.joinToString().ifEmpty { "the instrument" }}. " +
+                "Import a calendar on the Calendar page or disable the filter; the results are not filtered for news."
+        } else if (r.windowCoveragePercent < 99.95) {
+            out += "The economic calendar covers only %.1f%% of the test window for %s; the news filter is not evaluated outside it.".format(r.windowCoveragePercent, r.currencies.joinToString())
+        }
+        if (r.notEvaluated > 0) {
+            out += "News filter could not be evaluated for ${r.notEvaluated} of ${r.entrySignals} entry signals; " +
+                (if (r.skippedNotEvaluated > 0) "they were skipped." else "they were taken without a news check (marked in the trade details).")
+        }
+        return out
+    }
+
+    /** Applies the news filter to entry signals and collects what it did. */
+    private class NewsTracker(val config: NewsFilterConfig, val calendar: CalendarData, val instrument: dev.yveskalume.yvedge.core.market.Instrument) {
+        private val entries = mutableListOf<NewsFilterEntry>()
+        private var signals = 0
+        private var blocked = 0
+        private var notEvaluated = 0
+        private var skippedNotEvaluated = 0
+
+        fun check(now: Long): NewsCheck {
+            val c = calendar.check(now, config, instrument)
+            signals++
+            when (c.status) {
+                NewsStatus.BLOCKED -> blocked++
+                NewsStatus.NOT_EVALUATED -> { notEvaluated++; if (c.blocksEntry(config)) skippedNotEvaluated++ }
+                else -> {}
+            }
+            if ((c.status == NewsStatus.BLOCKED || c.status == NewsStatus.NOT_EVALUATED) && entries.size < 1000) {
+                entries += NewsFilterEntry(now, c.status, c.reason, c.blocksEntry(config), c.event?.time, c.event?.title, c.event?.currency)
+            }
+            return c
+        }
+
+        fun report(from: Long, to: Long): NewsFilterReport? {
+            if (!config.enabled) return null
+            val currencies = NewsFilter.currencies(config, instrument)
+            return NewsFilterReport(
+                config, currencies, signals, blocked, notEvaluated, skippedNotEvaluated,
+                calendar.coveredPercent(currencies, from, to, config.minImpact),
+                calendar.coverage.filter { it.to > from && it.from < to && it.currencies.any { c -> c in currencies } },
+                entries,
+            )
+        }
     }
 
     /** Returns "#orderId" for an accepted entry, a description for other actions, or null. */

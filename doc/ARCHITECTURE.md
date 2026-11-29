@@ -28,6 +28,8 @@
   - `replay`: `ReplaySession` (cursor over M1 bars, deterministic rebuild from actions).
   - `backtest`: `Backtester`, `MetricsCalculator`, `AnalyticsCalculator`, `Warnings`,
     `DrawdownTracker`.
+  - `calendar`: `EconomicEvent`, `CalendarCoverage`, `EventClassifier`, `NewsFilterConfig` and
+    `CalendarData.check` (blackout windows, coverage, NOT EVALUATED when data is missing).
   - `live`: `Quote`, `LiveBarBuilder` (quotes to M1 bars), `TradingCalendar`, `TradeSetup` and
     `SetupRules` (safety blockers, setup lifecycle), `LiveTrades` (manual trade P&L).
 - **server**: `Main.kt` wiring (`AppContext`), `Routes.kt` (HTTP API), `db/` (JDBC wrapper,
@@ -37,6 +39,9 @@
     `ScannerService` (strategy evaluation on closed candles, setups), `NotificationCenter`
     (in-app and Telegram), `LiveTradesService`, `CredentialStore` (keychain or owner-only file),
     `LiveController` (settings, OAuth, connect).
+  - `calendar/`: `CalendarStore` (imports with coverage, events), `CalendarCsv` (parser),
+    `CalendarService` (CSV import, `EconomicCalendarProvider`s such as the Forex Factory weekly
+    export, auto-refresh), routes.
 - **web**: React app. `api.ts` (typed client), `chart/` (chart wrapper, drawing primitive),
   `pages/`, `format.ts` (pure, tested formatting and time-zone maths).
 
@@ -57,7 +62,8 @@ cursor; closed trades are mirrored into `trades` for the journal.
 
 **Backtest**: `BacktestService` loads M1 data (window + warm-up), runs `Backtester` on a coroutine
 with progress and cancellation, then runs validation segments, stores the JSON result and mirrors
-trades into the journal.
+trades into the journal. With the news filter on, it passes a `CalendarData` snapshot of the
+window; the backtester checks it on each entry decision and reports what it skipped.
 
 ## Persistence
 
@@ -87,6 +93,11 @@ are stored as JSON produced by the same serializers the API uses.
 | `GET /api/live/notifications?after=`, `POST /api/live/telegram/test` | Notifications |
 | `GET /api/live/broker` | Read-only broker account, positions, orders, specs |
 | `GET/POST /api/live/trades`, `POST /api/live/trades/{id}/close` | Trades placed manually at the broker |
+| `GET /api/calendar/events?from=&to=&currencies=&minImpact=` | Economic events |
+| `GET /api/calendar/imports`, `DELETE /api/calendar/imports/{id}`, `POST /api/calendar/imports/csv` | Calendar imports and their coverage |
+| `GET /api/calendar/providers`, `POST .../{id}/fetch`, `PUT .../{id}/auto-refresh` | Online calendar sources |
+| `POST /api/calendar/check`, `GET /api/calendar/live` | News filter check at a time; live status per scanned instrument |
+| `GET /api/sessions/timeline?from=&to=` | Session and overlap intervals (UTC, DST-aware) |
 
 Monetary values are JSON strings (exact decimals). Errors are `{"error": "...", "details": []}`
 with 400/404/500.

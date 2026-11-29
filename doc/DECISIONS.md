@@ -63,3 +63,24 @@ Judgement calls made where `PRODUCT.md` left room, with the reasoning. Newest la
     missing ask is more honest than inventing a spread.
 28. **Credentials prefer the OS keychain** through its command-line tool, avoiding a native
     dependency; the owner-only JSON file is the fallback and the UI labels it as not secure.
+29. **Economic calendar from CSV files plus one optional weekly feed.** No free source with
+    reliable history and clear terms was found, so backtests rely on calendar CSV files the user
+    provides. The Forex Factory weekly JSON export is offered for live use only (it has no
+    history), is opt-in, fetched on request or every 6 hours, and never more than once per 5
+    minutes. No website is scraped.
+30. **Coverage is declared per import, and absence of evidence is not evidence of absence.** Each
+    import records the period, currencies and minimum impact it lists completely (defaults: first
+    to last event day, currencies and lowest impact present in the file). The news filter is NOT
+    EVALUATED outside coverage instead of assuming no news. Deleting an import deletes its events
+    and its coverage together so the filter never trusts a period whose events are gone.
+31. **Unevaluated news filter takes the entry and flags it by default.** Skipping would silently
+    turn missing data into a different strategy; flagging keeps the result comparable with an
+    unfiltered run and the warning makes the gap visible. "Skip entry" is available.
+32. **The news filter only gates new entries.** Closing or tightening open positions before news
+    is a different rule with its own costs; it is not modelled yet.
+33. **All-day and tentative events never block.** Without a time there is no defensible window;
+    blocking whole days would be a guess. They stay visible on the Calendar page.
+34. **A blackout invalidates a confirmed live setup.** Other transient conditions (stale data, wide
+    spread) only block entry, but a scheduled blackout usually lasts longer than a setup's expiry.
+35. **Ambiguous numeric dates in calendar CSVs are read month-first** (the US export convention)
+    unless a first component above 12 shows the file is day-first; the import says which was used.

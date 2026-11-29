@@ -3,6 +3,10 @@ package dev.yveskalume.yvedge.server.live
 import dev.yveskalume.yvedge.core.BigDecimalAsString
 import dev.yveskalume.yvedge.core.execution.AccountSnapshot
 import dev.yveskalume.yvedge.core.execution.Side
+import dev.yveskalume.yvedge.core.calendar.CalendarData
+import dev.yveskalume.yvedge.core.calendar.NewsFilterConfig
+import dev.yveskalume.yvedge.core.calendar.NewsStatus
+import dev.yveskalume.yvedge.core.calendar.UnavailablePolicy
 import dev.yveskalume.yvedge.core.live.MarketCheck
 import dev.yveskalume.yvedge.core.live.SetupRules
 import dev.yveskalume.yvedge.core.live.SetupStatus
@@ -63,6 +67,8 @@ data class ScannerSettings(
     val maxDailyLossPercent: BigDecimalAsString = BigDecimal("3"),
     val telegram: Boolean = false,
     val telegramChatId: String = "",
+    /** Blocks setups around scheduled economic events (needs calendar data for the current period). */
+    val newsFilter: NewsFilterConfig = NewsFilterConfig(),
 )
 
 /** What a strategy currently sees on a symbol, including why it is waiting. */
@@ -91,6 +97,8 @@ class ScannerService(
     private val backtests: BacktestService,
     private val notifications: NotificationCenter,
     private val dailyRealisedPnl: (Long) -> BigDecimal,
+    /** Calendar around a given time, for the news filter. */
+    private val calendar: (Long) -> CalendarData = { CalendarData.EMPTY },
 ) {
     private val watch = ConcurrentHashMap<String, WatchRow>()
 
@@ -106,6 +114,7 @@ class ScannerService(
         require(s.riskPercent.signum() > 0 && s.riskPercent <= BigDecimal(10)) { "Risk per trade must be between 0 and 10%" }
         require(s.expiryMinutes in 1..1440) { "Expiry must be 1-1440 minutes" }
         require(s.lookbackDays in 2..120) { "Lookback must be 2-120 days" }
+        if (s.newsFilter.enabled) s.newsFilter.validate()
         for (e in s.entries) {
             backtests.definition(e.strategyId, e.rules).let { def -> def.create(def.resolve(e.params)) }
             require(e.symbols.isNotEmpty()) { "${e.name}: choose at least one instrument" }
@@ -144,6 +153,8 @@ class ScannerService(
             maxSpread = s.maxSpread[symbol],
             maxEntryDeviationR = s.maxEntryDeviationR,
             dailyLossReached = dailyRealisedPnl(now).negate() >= lossLimit,
+            news = if (s.newsFilter.enabled && inst != null) calendar(now).check(now, s.newsFilter, inst) else null,
+            newsUnavailableBlocks = s.newsFilter.whenUnavailable == UnavailablePolicy.SKIP_ENTRY,
         )
     }
 
@@ -188,13 +199,14 @@ class ScannerService(
         val warnings = buildList {
             check.typicalSpread?.let { t -> if (q.spread > 1.5 * t) add("Spread %.5f is above the typical %.5f".format(q.spread, t)) }
             if (wrongSide) add("The stop is on the wrong side of the current executable price")
+            check.news?.takeIf { it.status == NewsStatus.NOT_EVALUATED && !check.newsUnavailableBlocks }?.let { add("News filter could not be evaluated: ${it.reason}") }
             add("Historical performance of this strategy is not a forecast; check its backtest sample size and out-of-sample results.")
         }
         var setup = TradeSetup(
             id = UUID.randomUUID().toString(), symbol = symbol, side = d.side, strategyKey = entry.id, strategyName = "${entry.name} ($strategyName)",
             detectedAt = signalTime, bidAtDetection = q.bid, askAtDetection = q.ask, proposedEntry = entryPrice, stopLoss = stop, takeProfit = target,
             sizing = sizing, spreadAtDetection = q.spread, typicalSpread = check.typicalSpread, expiresAt = expiresAt,
-            invalidationConditions = SetupRules.invalidationConditions(d.side, stop, entryPrice, s.maxEntryDeviationR, expiresAt),
+            invalidationConditions = SetupRules.invalidationConditions(d.side, stop, entryPrice, s.maxEntryDeviationR, expiresAt, s.newsFilter.enabled),
             conditions = conditions, warnings = warnings, status = SetupStatus.CONFIRMED, statusChangedAt = now,
         )
         val blockers = SetupRules.blockers(setup, check) + (if (wrongSide) listOf("Invalid stop placement") else emptyList())

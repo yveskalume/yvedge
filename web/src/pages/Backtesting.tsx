@@ -4,7 +4,9 @@ import { createChart, LineSeries, AreaSeries, type UTCTimestamp } from 'lightwei
 import {
   api, strategyApi, type BacktestDetail, type BacktestRequest, type BacktestRun, type Bucket, type ChartData, type Metric, type Metrics,
   type StrategyDef, type Trade, type ValidationMode, TF_MINUTES, type Timeframe, TIMEFRAMES, RULE_BUILDER_ID,
+  DEFAULT_NEWS_FILTER, type NewsFilterConfig, type NewsFilterReport,
 } from '../api'
+import { NewsFilterFields } from './NewsFilterFields'
 import { Chart, type PriceLevel, type TradeMarker } from '../chart/Chart'
 import { durationLabel, formatDate, formatDateTime, formatMoney, formatPrice, parseDecimal, signClass, toChartTime, utcDateToMs } from '../format'
 import { Empty, ErrorBox, Field, Loading, Modal, Notice, Panel, Stat, Tabs, useApp, useAsync, usePersistentState } from '../ui'
@@ -33,8 +35,8 @@ export function Backtesting() {
   return (
     <div className="h-full flex min-h-0">
       <aside className="w-[340px] shrink-0 border-r border-line flex flex-col min-h-0 overflow-y-auto p-1.5 gap-1.5">
-        <Panel title="New backtest"><BacktestForm defs={defs.data!} onStarted={r => { runs.reload(); setSelected(r.id) }} /></Panel>
-        <Panel title="Runs" bodyClass="overflow-auto">
+        <Panel title="New backtest" className="shrink-0"><BacktestForm defs={defs.data!} onStarted={r => { runs.reload(); setSelected(r.id) }} /></Panel>
+        <Panel title="Runs" className="shrink-0" bodyClass="overflow-auto">
           {(runs.data ?? []).length === 0 ? <div className="h-24"><Empty title="No backtests yet" /></div> : (
             <table className="data-table">
               <tbody>
@@ -91,6 +93,7 @@ function BacktestForm({ defs, onStarted }: { defs: StrategyDef[]; onStarted: (r:
   const [validation, setValidation] = usePersistentState<ValidationMode>('bt.validation', 'IN_OUT_OF_SAMPLE')
   const [inSample, setInSample] = usePersistentState('bt.inSample', 70)
   const [folds, setFolds] = usePersistentState('bt.folds', 4)
+  const [news, setNews] = usePersistentState<NewsFilterConfig>('bt.news', DEFAULT_NEWS_FILTER)
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [params, setParams] = useState<Record<string, number> | null>(null)
@@ -115,6 +118,7 @@ function BacktestForm({ defs, onStarted }: { defs: StrategyDef[]; onStarted: (r:
           fallbackSpread: parseDecimal(spread) ?? (symbol === 'XAUUSD' ? '0.300' : '0.00010'), slippage: parseDecimal(slippage) ?? '0', ambiguityPolicy: policy,
         },
         limits: { maxOpenPositions: Number(maxPositions) || 1, maxRiskPerTradePercent: null, maxDailyLossPercent: null },
+        newsFilter: { ...DEFAULT_NEWS_FILTER, ...news },
       },
       validation: { mode: visual && validation === 'SENSITIVITY' ? 'NONE' : validation, inSamplePercent: inSample, folds },
     }
@@ -160,6 +164,10 @@ function BacktestForm({ defs, onStarted }: { defs: StrategyDef[]; onStarted: (r:
             </select>
           </Field></div>
         </div>
+      </details>
+      <details className="border border-line rounded-[3px] px-2 py-1">
+        <summary className="cursor-pointer label py-0.5">News filter{news.enabled ? `: ${news.minutesBefore} min before / ${news.minutesAfter} min after` : ': off'}</summary>
+        <NewsFilterFields value={news} onChange={setNews} idPrefix="Backtest" />
       </details>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Validation">
@@ -291,6 +299,7 @@ function Overview({ d }: { d: BacktestDetail }) {
           </div>
         </Panel>
       </div>
+      {r.newsFilter && <NewsReport report={r.newsFilter} />}
       <Panel title="Execution assumptions"><ul className="p-3 pl-7 list-disc leading-relaxed">{r.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul></Panel>
     </div>
   )
@@ -450,6 +459,8 @@ function TradeInspector({ d, trade, onClose }: { d: BacktestDetail; trade: Trade
           <Stat label="Exit" value={`${formatPrice(trade.exitPrice, inst?.pricePrecision ?? 5)} at ${formatDateTime(trade.exitTime, settings.timeZone)}`} />
           <Stat label="Net / R" value={`${formatMoney(trade.netPnl)} / ${trade.rMultiple ?? '-'}`} className={signClass(trade.netPnl)} />
           <Stat label="Regime" value={ctx?.regime ?? '-'} />
+          {ctx?.news && <Stat label="News filter" value={ctx.news.status === 'CLEAR' ? 'Clear' : ctx.news.status === 'NOT_EVALUATED' ? 'Not evaluated' : ctx.news.status.toLowerCase()}
+            className={ctx.news.status === 'NOT_EVALUATED' ? 'warn' : ''} title={ctx.news.reason} />}
           <div className="section-title mt-1">Entry conditions</div>
           {ctx?.conditions.map((c, i) => (
             <div key={i} className="leading-snug">
@@ -549,5 +560,40 @@ function Compare({ runs, onClose }: { runs: BacktestRun[]; onClose: () => void }
         </Panel>
       </div>
     </div>
+  )
+}
+
+function NewsReport({ report: n }: { report: NewsFilterReport }) {
+  const { settings } = useApp()
+  const c = n.config
+  return (
+    <Panel title="News filter">
+      <div className="grid grid-cols-[320px_1fr] gap-4 p-3">
+        <div>
+          <Stat label="Blackout" value={`${c.minutesBefore} min before / ${c.minutesAfter} min after`} />
+          <Stat label="Events" value={`${c.minImpact.toLowerCase()}+ impact${c.categories.length ? `, ${c.categories.join(', ')}` : ''}`} />
+          <Stat label="Currencies" value={n.currencies.join(', ') || '-'} />
+          <Stat label="Calendar coverage of window" value={`${n.windowCoveragePercent.toFixed(1)}%`} className={n.windowCoveragePercent < 99.95 ? 'warn' : ''} />
+          <Stat label="Entry signals checked" value={n.entrySignals} />
+          <Stat label="Skipped (news blackout)" value={n.blocked} />
+          <Stat label="Not evaluated" value={n.notEvaluated} className={n.notEvaluated ? 'warn' : ''} title={c.whenUnavailable === 'SKIP_ENTRY' ? 'Skipped' : 'Taken without a news check'} />
+          <Stat label="Calendar sources" value={n.coverage.length ? n.coverage.map(x => x.label).join(', ') : 'none'} />
+        </div>
+        <div className="max-h-[220px] overflow-auto">
+          {n.entries.length === 0 ? <Empty title="No entry was affected by the news filter" /> : (
+            <table className="data-table">
+              <thead><tr><th>Signal</th><th>Result</th><th>Reason</th></tr></thead>
+              <tbody>{n.entries.map((e, i) => (
+                <tr key={i}>
+                  <td className="num">{formatDateTime(e.time, settings.timeZone)}</td>
+                  <td className={e.status === 'NOT_EVALUATED' ? 'warn' : ''}>{e.status === 'BLOCKED' ? 'Skipped' : e.skipped ? 'Not evaluated, skipped' : 'Not evaluated, taken'}</td>
+                  <td className="whitespace-normal">{e.reason}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </Panel>
   )
 }

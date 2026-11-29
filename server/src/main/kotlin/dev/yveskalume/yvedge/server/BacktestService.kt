@@ -5,6 +5,7 @@ import dev.yveskalume.yvedge.core.backtest.BacktestConfig
 import dev.yveskalume.yvedge.core.backtest.BacktestResult
 import dev.yveskalume.yvedge.core.backtest.Backtester
 import dev.yveskalume.yvedge.core.backtest.Metrics
+import dev.yveskalume.yvedge.core.calendar.CalendarData
 import dev.yveskalume.yvedge.core.indicator.ParameterSpec
 import dev.yveskalume.yvedge.core.strategy.RuleStrategy
 import dev.yveskalume.yvedge.core.strategy.RuleStrategySpec
@@ -104,6 +105,7 @@ class BacktestService(
     private val db: Database,
     private val trades: TradeStore,
     private val scope: CoroutineScope,
+    private val calendar: dev.yveskalume.yvedge.server.calendar.CalendarStore? = null,
 ) {
     private val progress = ConcurrentHashMap<String, Double>()
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -175,6 +177,7 @@ class BacktestService(
         val instrument = instruments.get(cfg.symbol) ?: throw IllegalArgumentException("Unknown instrument ${cfg.symbol}")
         require(cfg.to > cfg.from) { "The end date must be after the start date" }
         def.create(def.resolve(cfg.params))
+        if (cfg.newsFilter.enabled) cfg.newsFilter.validate()
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val name = request.name.ifBlank { "${def.name} on ${instrument.displayName}" }
@@ -190,15 +193,16 @@ class BacktestService(
                 val variants = if (request.validation.mode == ValidationMode.SENSITIVITY) sensitivityVariants(def, cfg, request.validation) else emptyList()
                 val parts = 1 + segments.size + variants.size
                 val cancelled = { jobs[id]?.isCancelled == true }
-                var result = Backtester.run(instrument, m1, cfg, def, { p -> progress[id] = p / parts }, cancelled)
+                val cal = if (cfg.newsFilter.enabled) calendar?.snapshot(cfg.from, cfg.to) ?: CalendarData.EMPTY else CalendarData.EMPTY
+                var result = Backtester.run(instrument, m1, cfg, def, { p -> progress[id] = p / parts }, cancelled, cal)
                 val segmentResults = segments.mapIndexed { i, (label, kind, window) ->
                     val r = Backtester.run(instrument, m1, cfg.copy(from = window.first, to = window.second), def,
-                        { p -> progress[id] = (i + 1 + p) / parts }, cancelled)
+                        { p -> progress[id] = (i + 1 + p) / parts }, cancelled, cal)
                     SegmentResult(label, window.first, window.second, kind, r.metrics, r.trades.size)
                 }
                 val variantResults = variants.mapIndexed { i, v ->
                     val r = Backtester.run(instrument, m1, cfg.copy(params = v.params), def,
-                        { p -> progress[id] = (1 + segments.size + i + p) / parts }, cancelled)
+                        { p -> progress[id] = (1 + segments.size + i + p) / parts }, cancelled, cal)
                     SegmentResult(v.label, cfg.from, cfg.to, "SENSITIVITY", r.metrics, r.trades.size, v.parameter, v.value, v.changePercent)
                 }
                 sensitivityWarning(result.metrics, variantResults)?.let { result = result.copy(warnings = result.warnings + it) }

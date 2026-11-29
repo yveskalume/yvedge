@@ -1,5 +1,9 @@
 package dev.yveskalume.yvedge.server
 
+import dev.yveskalume.yvedge.server.calendar.CalendarService
+import dev.yveskalume.yvedge.server.calendar.CalendarStore
+import dev.yveskalume.yvedge.server.calendar.EconomicCalendarProvider
+import dev.yveskalume.yvedge.server.calendar.ForexFactoryWeeklyProvider
 import dev.yveskalume.yvedge.server.data.DukascopyProvider
 import dev.yveskalume.yvedge.server.data.HistoricalDataProvider
 import dev.yveskalume.yvedge.server.data.ImportJobs
@@ -36,6 +40,7 @@ class AppContext(
     credentialStore: CredentialStore? = null,
     telegram: TelegramSender = HttpTelegramSender(),
     tokenExchanger: TokenExchanger = HttpTokenExchanger(),
+    calendarProviders: List<EconomicCalendarProvider> = listOf(ForexFactoryWeeklyProvider()),
 ) {
     val db = Database(dataDir.resolve("yvedge.db"))
     val instruments = InstrumentStore(db)
@@ -47,14 +52,15 @@ class AppContext(
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val imports = ImportJobs(scope, bars, providers)
     val replayService = ReplayService(instruments, bars, replays, trades)
-    val backtests = BacktestService(instruments, bars, db, trades, scope)
+    val calendar = CalendarService(CalendarStore(db), settings, calendarProviders, scope)
+    val backtests = BacktestService(instruments, bars, db, trades, scope, calendar.store)
 
     // Live market (Phase 5): read-only data and decision support, never order execution.
     val credentials: CredentialStore = credentialStore ?: CommandLineKeychain.detect() ?: FileCredentialStore(dataDir.resolve("credentials.json"))
     val live = LiveMarketService(bars, scope)
     val liveTrades = LiveTradesService(db, instruments, trades) { scannerSettingsCurrency() }
     val notifications = NotificationCenter(db, credentials, telegram) { scanner.settings().telegramChatId }
-    val scanner: ScannerService = ScannerService(db, settings, instruments, bars, live, backtests, notifications) { liveTrades.realisedToday(it) }
+    val scanner: ScannerService = ScannerService(db, settings, instruments, bars, live, backtests, notifications, { liveTrades.realisedToday(it) }) { calendar.store.around(it) }
     val liveController = LiveController(settings, credentials, instruments, bars, live, scope, tokenExchanger)
 
     private fun scannerSettingsCurrency() = scanner.settings().accountCurrency

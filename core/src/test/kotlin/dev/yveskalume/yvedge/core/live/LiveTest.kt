@@ -97,6 +97,23 @@ class LiveTest {
     }
 
     @Test
+    fun `news blackout blocks and invalidates setups, an unevaluated filter only per policy`() {
+        val s = setup(t0)
+        val event = dev.yveskalume.yvedge.core.calendar.EconomicEvent(t0 + 10 * 60_000, "USD", "SYNTHETIC release",
+            dev.yveskalume.yvedge.core.calendar.Impact.HIGH, dev.yveskalume.yvedge.core.calendar.EventCategory.OTHER)
+        val blocked = dev.yveskalume.yvedge.core.calendar.NewsCheck(dev.yveskalume.yvedge.core.calendar.NewsStatus.BLOCKED, "USD SYNTHETIC release at 10:10", event)
+        val unknown = dev.yveskalume.yvedge.core.calendar.NewsCheck(dev.yveskalume.yvedge.core.calendar.NewsStatus.NOT_EVALUATED, "no calendar data")
+        val base = check(t0 + 1000, q(0, 1.10001))
+        assertEquals("News blackout: USD SYNTHETIC release at 10:10", SetupRules.blockers(s, base.copy(news = blocked)).single())
+        val inv = SetupRules.update(s, base.copy(news = blocked))
+        assertEquals(SetupStatus.INVALIDATED, inv.status)
+        assertTrue(inv.statusReason.startsWith("News blackout"))
+        assertEquals(emptyList(), SetupRules.blockers(s, base.copy(news = unknown)))
+        assertTrue(SetupRules.blockers(s, base.copy(news = unknown, newsUnavailableBlocks = true)).single().startsWith("News filter could not be evaluated"))
+        assertEquals(SetupStatus.CONFIRMED, SetupRules.update(s, base.copy(news = unknown, newsUnavailableBlocks = true)).status)
+    }
+
+    @Test
     fun `manual trades become journal trades with exact P&L and R`() {
         val r = LiveTradeRecord("t1", "s1", "EURUSD", Side.BUY, bd("0.25"), bd("1.10010"), t0, bd("1.09810"), bd("1.10410"),
             exitPrice = bd("1.10410"), exitTime = t0 + 3_600_000, commission = bd("1.75"), swap = bd("-0.40"))

@@ -116,6 +116,37 @@ Every number YvEdge produces depends on these rules. They are implemented in
   combinations skipped). A warning is added when a variant flips the sign of net profit or moves
   the profit factor by more than 50%.
 
+## News filter (economic calendar)
+
+Optional for backtests (per run) and for the live scanner (scanner settings). Off by default.
+
+- **Blackout.** A new entry signalled at time `t` is skipped when a matching event `E` has
+  `E - minutesBefore <= t < E + minutesAfter`. An event matches when its impact is at least the
+  configured minimum, its category is ticked (or no category is ticked), and its currency is one
+  of the filter's currencies (default: the instrument's base and quote currencies that have a
+  calendar; XAU/USD uses USD only). Events without an exact time (all day, tentative, bank
+  holidays) never block.
+- **Entries only.** Exits, stops, targets and open positions are not affected; positions are not
+  closed before news. The check happens at the decision (candle close); the fill follows at the
+  next M1 open as usual.
+- **Schedule, not results.** Only the scheduled time, currency, impact and category are used.
+  Using events after `t` is not look-ahead because release times are published in advance;
+  released values (`actual`) are informational and never read by the filter. A historical
+  calendar shows final times: an event rescheduled at short notice, or an unscheduled one
+  (emergency rate cut), is treated as if it had been known in advance.
+- **Coverage.** Every calendar import declares the period, currencies and minimum impact it lists
+  completely. The filter is evaluated only when the whole window `[t - after, t + before]` is
+  covered for every filter currency at the filter's impact level (adjacent imports join). Outside
+  coverage the result is NOT EVALUATED, never "clear". A known event still blocks where another
+  currency lacks coverage.
+- **Not evaluated.** Default policy: take the entry and flag it (the trade inspector and the news
+  filter report show it, and the run gets a warning). Policy "skip entry" skips it instead. The
+  report also gives the share of the test window covered for all filter currencies.
+- **Live.** The scanner checks the filter when a setup is created and on every refresh: a blackout
+  blocks a new setup and invalidates a confirmed one (a scheduled blackout usually outlasts the
+  signal). NOT EVALUATED adds a warning, or blocks when the policy is "skip entry". The simulated
+  feed uses its simulated clock, so a historical calendar applies to replayed history.
+
 ## Live assistant (Phase 5)
 
 Nothing here executes orders. These rules decide what the assistant proposes and when it stays
@@ -141,7 +172,7 @@ quiet.
   above the optional per-symbol absolute limit (`maxSpread`, API only); market closed (Friday 17:00 to Sunday 17:00 New York, and the daily
   17:00-18:00 break for metals); signal expired; realised live loss today at or beyond the daily
   limit; sizing missing or rejected; price already moved more than `maxEntryDeviationR` x the
-  stop distance past the proposed entry.
+  stop distance past the proposed entry; a news blackout (when the news filter is on).
 - **Lifecycle.** Every second, confirmed setups become EXPIRED after `expiryMinutes`, or
   INVALIDATED when price reaches the stop or moves past the deviation limit, or the daily loss
   limit is hit. Each transition sends one notification.

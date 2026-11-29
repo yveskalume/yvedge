@@ -78,5 +78,5 @@ Broker Integration" section of the product spec, with manual execution only.
 | Manual execution workflow | Done: copy parameters, record the trade placed at the broker with the real fill, record the close; goes to the journal as source `live`, kept apart from simulated trades |
 | Trading safety rules | Done: stale data, wide spread, market closed, expired signal, price moved past entry, daily loss limit, missing or invalid sizing all block a setup |
 | Live paper trading | Not done |
-| Economic calendar integration | Not done |
+| Economic calendar integration | Done: Calendar page (week view, currency/impact/type filters, DST-aware sessions), CSV import with declared coverage, optional Forex Factory weekly feed behind a replaceable `EconomicCalendarProvider`; news filter for backtests (per-run report, flagged unevaluated entries) and the live scanner (blocks and invalidates setups); "not evaluated" wherever no calendar covers the period |
 | Tested against a real cTrader account | Not done from the build environment (no credentials); covered by a fake protocol server in tests |

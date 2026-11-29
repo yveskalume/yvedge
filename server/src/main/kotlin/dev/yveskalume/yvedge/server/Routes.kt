@@ -12,6 +12,7 @@ import dev.yveskalume.yvedge.core.market.aggregate
 import dev.yveskalume.yvedge.core.risk.PositionSizer
 import dev.yveskalume.yvedge.core.risk.SizingRequest
 import dev.yveskalume.yvedge.server.db.JournalEntry
+import dev.yveskalume.yvedge.server.calendar.calendarRoutes
 import dev.yveskalume.yvedge.server.live.liveRoutes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -217,6 +218,9 @@ fun Application.module(ctx: AppContext) {
 
             // ---------------------------------------------------------------- live market (Phase 5)
             liveRoutes(ctx)
+
+            // ---------------------------------------------------------------- economic calendar and sessions
+            calendarRoutes(ctx)
 
             // ---------------------------------------------------------------- risk
             post("/risk/size") {

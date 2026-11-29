@@ -9,8 +9,18 @@ matters.
   `Patterns.kt`); it will disagree with a human eye on borderline shapes. Multi-parameter (grid)
   sensitivity is not implemented (one parameter at a time only).
 - Visual strategy builder: no pattern conditions yet, no trailing stops, one position at a time.
-- **Phase 5 leftovers**: live paper trading, economic calendar and news filter, OANDA and MT5
-  adapters. cTrader is the only live provider.
+- **Phase 5 leftovers**: live paper trading, OANDA and MT5 adapters. cTrader is the only live
+  provider.
+- **Economic calendar**: no historical calendar ships with the app and no free history provider
+  is built in; backtests need calendar CSV files. The optional weekly feed covers the current
+  week only. The news filter gates new entries only (open positions are not closed or protected
+  before news), uses one window for every matching event (no per-category windows), ignores
+  all-day and tentative events, and assumes historical release times were known in advance.
+  Event categories are derived from titles by keyword and can be wrong for unusual names.
+  Visual strategies cannot use news as a rule condition (the filter is a run setting). Events are
+  not drawn on charts, and Market Replay does not show the calendar.
+- **Trading sessions** are fixed (Asian 09:00-18:00 Tokyo, London 08:00-17:00 London, New York
+  08:00-17:00 New York); they are not configurable yet.
 - **Live**: broker holidays and early closes are not modelled (only the weekly FX close and the
   daily metals break); setups during a holiday are blocked only by the stale-data rule. The first
   partial live minute is not stored from quotes; it is filled from broker history later.
@@ -42,6 +52,8 @@ matters.
 
 ## Not verified in this build
 
+- **Forex Factory weekly export.** Not reachable from the build environment; the parser follows
+  the published JSON format and is tested with synthetic data.
 - **cTrader Open API against a real account.** The protocol code follows Spotware's published
   `.proto` files and documentation and is tested against a fake server; it has not been run
   against a real demo account from the build environment. Expect small fixes on first use
