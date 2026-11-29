@@ -36,6 +36,8 @@ class SimulatedLiveProvider(
     @Volatile private var offset = 0L
     private var job: Job? = null
 
+    override val clockRate: Double get() = speed
+
     override fun now(): Long = startTime + offset + ((wallClock() - wallStart) * speed).toLong()
 
     override suspend fun start(instruments: List<Instrument>, sink: LiveSink) {

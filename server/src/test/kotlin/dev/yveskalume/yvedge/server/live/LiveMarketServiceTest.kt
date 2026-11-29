@@ -123,7 +123,7 @@ class LiveMarketServiceTest {
         assertTrue(s.marketOpen)
         val gold = live.status().symbols.first { it.symbol == "XAUUSD" }
         assertTrue(gold.stale, "no quote yet")
-        p.clock.set(t0 + 20_000)
+        p.clock.set(t0 + 15_000) // last quote at +2.4 s; threshold 10 s + 2 s slack
         assertTrue(live.status().symbols.first { it.symbol == "EURUSD" }.stale)
         assertNotNull(live.status().events.firstOrNull { it.message.startsWith("Ignored invalid quote") })
         live.stop()

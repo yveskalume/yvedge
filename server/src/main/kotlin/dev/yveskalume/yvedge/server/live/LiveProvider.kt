@@ -35,6 +35,9 @@ interface LiveDataProvider {
     /** Provider clock (the simulator runs its own). */
     fun now(): Long = System.currentTimeMillis()
 
+    /** How fast the provider clock runs relative to real time (1 for live feeds). */
+    val clockRate: Double get() = 1.0
+
     /** Read-only broker access, when the provider is a broker. */
     val broker: BrokerReadOnly? get() = null
 }

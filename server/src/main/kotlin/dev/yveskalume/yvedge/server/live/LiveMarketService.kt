@@ -94,6 +94,13 @@ class LiveMarketService(
 
     fun now(): Long = provider?.now() ?: System.currentTimeMillis()
 
+    /**
+     * Age (provider time) after which a quote counts as stale: [baseMs] plus two seconds of real
+     * scheduling slack, scaled by the provider clock rate so an accelerated simulator is not
+     * flagged stale by ordinary jitter.
+     */
+    fun staleThreshold(baseMs: Long): Long = baseMs + (2_000 * (provider?.clockRate ?: 1.0)).toLong()
+
     /** Called for every completed M1 bar (symbol, bar, provider time). */
     fun onBar(listener: (String, MarketBar, Long) -> Unit) { barListeners += listener }
 
@@ -221,7 +228,7 @@ class LiveMarketService(
         val now = now()
         return LiveStatus(
             provider = p?.id, providerName = p?.name, simulated = p?.simulated ?: false, state = state, now = now,
-            connectedSince = connectedSince, reconnects = reconnects, lastError = lastError, staleAfterMs = staleAfterMs,
+            connectedSince = connectedSince, reconnects = reconnects, lastError = lastError, staleAfterMs = staleThreshold(staleAfterMs),
             symbols = symbols.values.sortedBy { it.instrument.symbol }.map { s ->
                 val q = s.quote
                 val f = synchronized(s.builder) { s.builder.forming() }
@@ -229,7 +236,7 @@ class LiveMarketService(
                     symbol = s.instrument.symbol, bid = q?.bid, ask = q?.ask, spread = q?.spread,
                     typicalSpread = synchronized(s.spreads) { median(s.spreads) },
                     quoteTime = q?.time, quoteAgeMs = q?.let { now - it.time },
-                    stale = q == null || now - q.time > staleAfterMs,
+                    stale = q == null || now - q.time > staleThreshold(staleAfterMs),
                     marketOpen = TradingCalendar.isOpen(s.instrument, now),
                     forming = f?.let { ChartBar(it.time, it.bid.open, it.bid.high, it.bid.low, it.bid.close, it.bid.volume, false, it.ask != null) },
                     lastBarTime = s.lastBar?.time,

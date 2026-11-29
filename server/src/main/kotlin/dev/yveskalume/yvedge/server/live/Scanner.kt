@@ -137,7 +137,7 @@ class ScannerService(
         return MarketCheck(
             now = now,
             quote = live.quote(symbol),
-            maxQuoteAgeMs = s.maxQuoteAgeSeconds * 1000L,
+            maxQuoteAgeMs = live.staleThreshold(s.maxQuoteAgeSeconds * 1000L),
             marketOpen = inst != null && TradingCalendar.isOpen(inst, now),
             typicalSpread = live.typicalSpread(symbol),
             maxSpreadMultiple = s.maxSpreadMultiple,
