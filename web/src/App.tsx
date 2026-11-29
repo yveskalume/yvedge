@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BookOpen, Database, FlaskConical, History, LayoutDashboard, Settings as SettingsIcon, Workflow, Moon, Sun, X, WifiOff } from 'lucide-react'
-import { api, type IndicatorMetadata, type Instrument } from './api'
+import { BookOpen, Database, FlaskConical, History, LayoutDashboard, Settings as SettingsIcon, Workflow, Moon, Sun, X, WifiOff, Radio } from 'lucide-react'
+import { api, liveApi, type IndicatorMetadata, type Instrument } from './api'
 import { AppCtx, type AppSettings, Loading, usePersistentState } from './ui'
 import { Workspace } from './pages/Workspace'
 import { Replay } from './pages/Replay'
@@ -9,22 +9,26 @@ import { Journal } from './pages/Journal'
 import { Settings } from './pages/Settings'
 import { Strategies } from './pages/Strategies'
 import { Backtesting } from './pages/Backtesting'
+import { Live } from './pages/Live'
 
 const PAGES = [
   { id: 'workspace', label: 'Workspace', icon: LayoutDashboard },
   { id: 'replay', label: 'Market Replay', icon: History },
   { id: 'strategies', label: 'Strategies', icon: Workflow },
   { id: 'backtest', label: 'Backtesting', icon: FlaskConical },
+  { id: 'live', label: 'Live', icon: Radio },
   { id: 'journal', label: 'Trading Journal', icon: BookOpen },
   { id: 'data', label: 'Market Data', icon: Database },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ] as const
 type PageId = typeof PAGES[number]['id']
+/** Page id from the hash, ignoring any query (e.g. #/live?oauth=ok). */
+const pageFromHash = () => PAGES.find(p => location.hash.split('?')[0] === '#/' + p.id)?.id
 
 interface Toast { id: number; message: string; kind: 'info' | 'error' }
 
 export function App() {
-  const [page, setPage] = useState<PageId>(() => (PAGES.find(p => '#/' + p.id === location.hash)?.id ?? 'workspace'))
+  const [page, setPage] = useState<PageId>(() => pageFromHash() ?? 'workspace')
   const [instruments, setInstruments] = useState<Instrument[] | null>(null)
   const [indicators, setIndicators] = useState<IndicatorMetadata[]>([])
   const [offline, setOffline] = useState(false)
@@ -50,9 +54,9 @@ export function App() {
   }, [offline, loadInstruments])
 
   useEffect(() => { document.documentElement.dataset.theme = settings.theme }, [settings.theme])
-  useEffect(() => { if (location.hash !== '#/' + page) location.hash = '/' + page }, [page])
+  useEffect(() => { if (location.hash.split('?')[0] !== '#/' + page) location.hash = '/' + page }, [page])
   useEffect(() => {
-    const onHash = () => { const p = PAGES.find(x => '#/' + x.id === location.hash); if (p) setPage(p.id) }
+    const onHash = () => { const p = pageFromHash(); if (p) setPage(p) }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
@@ -72,6 +76,32 @@ export function App() {
     setToasts(t => [...t.slice(-3), { id, message, kind }])
     setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), kind === 'error' ? 7000 : 3500)
   }, [])
+
+  // App-wide live notifications: toasts always, desktop notifications when enabled on the Live page.
+  useEffect(() => {
+    if (!instruments) return
+    let last: number | null = null
+    let alive = true
+    const poll = () => liveApi.notifications(last ?? 0).then(list => {
+      if (!alive || list.length === 0) { if (last === null) last = 0; return }
+      const max = Math.max(...list.map(n => n.id))
+      if (last !== null) {
+        const fresh = list.filter(n => n.id > last!).sort((a, b) => a.id - b.id)
+        let desktop = false
+        try { desktop = JSON.parse(localStorage.getItem('yvedge.notify.desktop') ?? 'false') === true } catch { /* default off */ }
+        for (const n of fresh) {
+          notify(`${n.title}. ${n.body}`, n.kind === 'CONNECTION' ? 'error' : 'info')
+          if (desktop && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try { new Notification(n.title, { body: n.body, tag: `yvedge-${n.id}` }) } catch { /* not allowed in this context */ }
+          }
+        }
+      }
+      last = Math.max(last ?? 0, max)
+    }, () => undefined)
+    poll()
+    const t = setInterval(poll, 3000)
+    return () => { alive = false; clearInterval(t) }
+  }, [instruments !== null, notify]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateSettings = useCallback((s: Partial<AppSettings>) => {
     setSettings(prev => {
@@ -123,6 +153,7 @@ export function App() {
               {page === 'replay' && <Replay />}
               {page === 'strategies' && <Strategies navigate={p => setPage(p as PageId)} />}
               {page === 'backtest' && <Backtesting />}
+              {page === 'live' && <Live />}
               {page === 'journal' && <Journal />}
               {page === 'data' && <MarketData />}
               {page === 'settings' && <Settings />}

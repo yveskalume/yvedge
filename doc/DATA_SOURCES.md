@@ -44,8 +44,40 @@ file or already stored) are ignored and counted.
 **not market data**; it exists to try the import, chart, replay and backtest flows offline. Its
 file name and the stored source (`csv:SYNTHETIC_...`) make that explicit.
 
+## cTrader Open API (live prices and read-only broker data)
+
+Free with a demo account at any broker that offers cTrader. YvEdge asks only for the read-only
+`accounts` scope and has no code that places orders.
+
+1. Open a cTrader demo account with a cTrader broker and sign in once at <https://openapi.ctrader.com>
+   with that cTrader ID.
+2. Under Applications, create an application. Add the redirect URI
+   `http://127.0.0.1:8787/api/live/ctrader/callback` (change the port if you set `YVEDGE_PORT`).
+   Wait until the application is approved (status Active).
+3. In YvEdge, open **Live**, expand **cTrader connection**, paste the client ID and secret,
+   choose Demo, and click **Sign in with cTrader**. Alternatively paste an access and refresh token
+   from the application's Playground page.
+4. Click **Connect cTrader**. With several accounts, set the account id; otherwise the first
+   account of the chosen environment is used.
+
+Transport: protobuf messages over TLS to `demo.ctrader.com:5035` or `live.ctrader.com:5035`.
+Prices come from spot events (bid/ask). Missing minutes are fetched as M1 trend bars (bid only)
+after each connection. Completed live minutes are stored as source `ctrader-live`, history as
+`ctrader-history`. The `.proto` files in `server/src/main/proto` are Spotware's, MIT licensed.
+
+Tokens and secrets are stored in the OS keychain when available (macOS `security`, Linux
+`secret-tool`), otherwise in `data/credentials.json` (owner-only). They are never sent to the
+browser or logged; the UI only shows whether each one is saved.
+
+## Simulated live feed
+
+**Live > Simulate** replays stored M1 bars as four quotes per bar (open, the nearer extreme, the
+other extreme, close) on a clock running 1-600 times real time. It exists to try the scanner and
+setups offline. Everything it produces is labelled SIMULATED and nothing is written back to the
+bar store.
+
 ## Planned
 
 - Tick data import for more accurate intrabar execution (format support is designed for in
   `HistoricalDataProvider`, not implemented).
-- Live/broker feeds (cTrader Open API, OANDA, MetaTrader 5) for Phase 5, read-only first.
+- OANDA and MetaTrader 5 feeds (OANDA was ruled out on cost; MT5's API is Windows-only).

@@ -115,3 +115,40 @@ Every number YvEdge produces depends on these rules. They are implemented in
   -20%, -10%, +10% and +20% (rounded for integer parameters, clamped to bounds, invalid
   combinations skipped). A warning is added when a variant flips the sign of net profit or moves
   the profit factor by more than 50%.
+
+## Live assistant (Phase 5)
+
+Nothing here executes orders. These rules decide what the assistant proposes and when it stays
+quiet.
+
+- **Bars from quotes.** Each quote updates the bid and ask candles of its minute. A minute is
+  closed by the first quote of a later minute, or by the clock passing the minute's end. Quotes
+  older than the forming minute are dropped and counted. The minute that was already running when
+  the feed connected is not stored from quotes (its open is unknown); it is filled from broker
+  history on the next recovery.
+- **Gap recovery.** On every connection, and again after the first full live minute, missing M1
+  bars from the last stored bar (at most 7 days back) to the current minute are fetched from the
+  provider. They are bid-only.
+- **Evaluation.** When a candle of an entry's timeframe closes, the strategy is evaluated on the
+  stored bars (the same look-ahead-safe `StrategyEvaluator` as replay and backtests). A setup is
+  only created if the signal candle closed at most 2 minutes earlier.
+- **Proposed entry** is the current ask for a buy and bid for a sell. Stop and target come from the
+  strategy; size from `PositionSizer` with the scanner's equity, risk percent, leverage and
+  commission (lots floored, never rounded up).
+- **Blockers** (any one makes the setup not actionable; at detection it becomes INVALIDATED):
+  no quote; quote older than the stale threshold (configured seconds + 2 s x clock rate); spread
+  above `maxSpreadMultiple` x the typical spread (median of the last 600 quotes; at least 20) or
+  above the optional per-symbol absolute limit (`maxSpread`, API only); market closed (Friday 17:00 to Sunday 17:00 New York, and the daily
+  17:00-18:00 break for metals); signal expired; realised live loss today at or beyond the daily
+  limit; sizing missing or rejected; price already moved more than `maxEntryDeviationR` x the
+  stop distance past the proposed entry.
+- **Lifecycle.** Every second, confirmed setups become EXPIRED after `expiryMinutes`, or
+  INVALIDATED when price reaches the stop or moves past the deviation limit, or the daily loss
+  limit is hit. Each transition sends one notification.
+- **Manual live trades** use the prices the user enters. P&L uses the same instrument maths as the
+  simulator; commission and swap are the amounts the user enters. They are journalled with source
+  `live` and never mixed into simulated statistics.
+- **Simulated feed.** Each stored M1 bar becomes four quotes at :00, :15, :30 and :59 seconds
+  (open, the extreme nearer the open, the other extreme, close); bars without an ask use a fixed
+  spread (1 pip EUR/USD, 0.30 XAU/USD). Closures longer than 5 minutes are skipped by moving the
+  clock forward.

@@ -21,8 +21,9 @@ test('import, replay, trade and journal', async ({ page, request }) => {
   await page.goto('/#/data')
   await page.getByLabel('CSV file').setInputFiles({ name: 'synthetic.csv', mimeType: 'text/csv', buffer: Buffer.from(syntheticCsv()) })
   await page.getByRole('button', { name: 'Import' }).click()
-  await expect(page.getByText('completed')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText('4,320').first()).toBeVisible()
+  const importRow = page.getByRole('row', { name: /CSV import of synthetic\.csv/ })
+  await expect(importRow.getByText('completed')).toBeVisible({ timeout: 20_000 })
+  await expect(importRow.getByText('4,320')).toBeVisible()
 
   // Create a replay session starting on day 2.
   await page.getByRole('navigation').getByRole('button', { name: 'Market Replay' }).click()

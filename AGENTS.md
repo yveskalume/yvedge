@@ -8,7 +8,7 @@ simulation matters more than feature count. Read this file before changing code.
 | Path | What lives there | May depend on |
 |---|---|---|
 | `core/` | Pure Kotlin domain: market data model, aggregation, indicators, market structure, strategies, execution engine, risk, replay, backtester, metrics | kotlinx-serialization only |
-| `server/` | Ktor HTTP API, SQLite persistence, data providers (Dukascopy, CSV), background jobs | `core`, Ktor, sqlite-jdbc, xz |
+| `server/` | Ktor HTTP API, SQLite persistence, data providers (Dukascopy, CSV), live feeds (cTrader, simulator), scanner, notifications, background jobs | `core`, Ktor, sqlite-jdbc, xz, protobuf-java |
 | `web/` | React + TypeScript UI (Vite, Tailwind, Lightweight Charts) | the HTTP API only |
 | `doc/` | Product spec, architecture, simulation assumptions, data sources, decisions, limitations | |
 
@@ -53,6 +53,16 @@ Run `./gradlew test` and `cd web && npm test && npx tsc --noEmit` before every c
 10. Document every new execution assumption in `doc/SIMULATION.md` and, if it is a judgement
     call, in `doc/DECISIONS.md`.
 
+## Live trading rules
+
+- YvEdge never sends orders. Broker adapters implement `BrokerReadOnly` only; do not add a method
+  or protobuf request that places, modifies or closes orders, and keep the OAuth scope `accounts`.
+- Credentials go through `CredentialStore`. Never return a secret from the API, log it, or put it
+  in an exception message; the API only reports whether each one is saved.
+- Anything from `SimulatedLiveProvider` is labelled simulated in the UI and is never written to the
+  bar store. Live trades (`live_trades`, journal source `live`) stay apart from simulated ones.
+- Alerts only for fresh signals (signal candle closed at most 2 minutes ago).
+
 ## Conventions
 
 - Keep modules few. Extract a new Gradle module only when a dependency boundary needs enforcing.
@@ -74,6 +84,9 @@ Run `./gradlew test` and `cd web && npm test && npx tsc --noEmit` before every c
   release built for Java 21).
 - `server/src/test/.../WorkflowTest.kt` covers import -> replay -> trade -> journal and
   import -> strategy -> backtest -> inspect -> metrics over HTTP.
-- `web/e2e/workflow.spec.ts` (replay -> trade -> journal) and `web/e2e/backtest.spec.ts`
-  (strategy config -> backtest -> inspect -> validation) run in a real browser against one
+- `web/e2e/workflow.spec.ts` (replay -> trade -> journal), `web/e2e/backtest.spec.ts`
+  (strategy config -> backtest -> inspect -> validation) and `web/e2e/live.spec.ts` (simulated
+  feed -> scanner -> setup -> record manual trade -> journal) run in a real browser against one
   server and data directory, so each spec uses its own date range.
+- Live code is tested without network: `FakeCTraderServer` speaks the framed protobuf protocol,
+  `FakeProvider` drives `LiveMarketService` with a controlled clock.

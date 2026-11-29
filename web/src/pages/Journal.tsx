@@ -54,7 +54,7 @@ export function Journal() {
             {instruments.map(i => <option key={i.symbol} value={i.symbol}>{i.displayName}</option>)}
           </select>
           <select className="field" value={source} onChange={e => setSource(e.target.value)} aria-label="Filter source">
-            <option value="">All sources</option><option value="replay">Market replay</option><option value="backtest">Backtests</option>
+            <option value="">All sources</option><option value="replay">Market replay</option><option value="backtest">Backtests</option><option value="live">Live (manual at broker)</option>
           </select>
           <select className="field" value={outcome} onChange={e => setOutcome(e.target.value as typeof outcome)} aria-label="Filter outcome">
             <option value="all">Wins and losses</option><option value="win">Wins</option><option value="loss">Losses</option>
@@ -287,7 +287,7 @@ function Analysis({ trades }: { trades: JournalTrade[] }) {
       <GroupTable title="By tag" groups={by(j => j.journal.tags.length ? j.journal.tags : ['(no tag)'])} />
       <GroupTable title="By session at entry" groups={by(j => [j.session])} />
       <GroupTable title="By exit reason" groups={by(j => [j.trade.exitReason.replace(/_/g, ' ').toLowerCase()])} />
-      <GroupTable title="By source" groups={by(j => [j.source === 'replay' ? 'Market replay' : 'Backtest'])} />
+      <GroupTable title="By source" groups={by(j => [j.source === 'replay' ? 'Market replay' : j.source === 'live' ? 'Live (manual)' : 'Backtest'])} />
       <GroupTable title="Mistakes recorded" groups={[
         { label: 'With a mistake noted', trades: trades.filter(j => j.journal.mistakes.trim() !== '') },
         { label: 'No mistake noted', trades: trades.filter(j => j.journal.mistakes.trim() === '') },

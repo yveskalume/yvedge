@@ -62,8 +62,21 @@ Also added beyond the roadmap: a strategy assistant in Market Replay that explai
 rules on the revealed candles and can copy its latest signal into the order ticket (manual
 execution assistance).
 
-## Phase 5: live market analysis: not started (by design)
+## Phase 5: live market analysis: partly done
 
-The spec says not to begin Phase 5 before the earlier phases are validated. The architecture keeps
-data providers, strategy evaluation, risk and execution separate so live feeds and read-only broker
-adapters can be added later.
+Started at the user's request (see `DECISIONS.md` 20). Covers the "Live Trading Assistant and
+Broker Integration" section of the product spec, with manual execution only.
+
+| Item | Status |
+|---|---|
+| Real-time market data | Done: cTrader Open API (protobuf over TLS) behind a replaceable `LiveDataProvider`; reconnection with backoff, M1 bar building, gap recovery from broker history, staleness and spread tracking, market-hours calendar |
+| Offline simulated feed | Done: replays stored history as quotes on a fast clock; labelled SIMULATED everywhere and never stored as market data |
+| Optional broker demo API | Done, read-only: account, positions, pending orders, contract specs compared with local instruments. OAuth with the read-only `accounts` scope; no order-placing code exists |
+| Market scanner | Done: saved or default strategies per symbol, evaluated on each closed candle; "why waiting" view of every condition |
+| Trade setups and explainable signals | Done: entry, stop, target, size, money at risk, costs, margin, expiry, invalidation conditions, live blockers; confirmed / expired / invalidated lifecycle |
+| Signal notifications | Done: in-app toasts, desktop notifications (opt-in), Telegram bot |
+| Manual execution workflow | Done: copy parameters, record the trade placed at the broker with the real fill, record the close; goes to the journal as source `live`, kept apart from simulated trades |
+| Trading safety rules | Done: stale data, wide spread, market closed, expired signal, price moved past entry, daily loss limit, missing or invalid sizing all block a setup |
+| Live paper trading | Not done |
+| Economic calendar integration | Not done |
+| Tested against a real cTrader account | Not done from the build environment (no credentials); covered by a fake protocol server in tests |

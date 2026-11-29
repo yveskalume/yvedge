@@ -42,3 +42,24 @@ Judgement calls made where `PRODUCT.md` left room, with the reasoning. Newest la
     a link; the chart attribution logo is kept on and an About panel links to tradingview.com.
 19. **No Dukascopy data is committed.** Its redistribution terms were not verifiable; the repo
     ships a clearly labelled synthetic sample instead.
+20. **Phase 5 started before formal validation of phases 1-4** because the user asked for live
+    data. Scope is the manual-execution live assistant; live paper trading and the economic
+    calendar are left for later.
+21. **cTrader Open API is the first live provider.** It is free with a demo account; OANDA's API
+    access was too expensive for the user and MT5's API is Windows-only. The protocol is
+    implemented directly with Spotware's `.proto` files rather than an unofficial SDK.
+22. **Read-only by construction.** OAuth asks for the `accounts` scope only, and the provider has
+    no code path that sends order messages. The user places trades at the broker and records the
+    fill in YvEdge.
+23. **Setups only from fresh signals.** A setup is created only when the signal candle closed at
+    most 2 minutes ago, so gap recovery or a restart never produces alerts for old signals.
+24. **Proposed entry is the current bid (sell) or ask (buy)** at detection, not the signal
+    candle's close, so risk and size reflect a price that can actually be traded.
+25. **Staleness threshold scales with the clock rate**: base seconds + 2 s x rate. A real feed
+    gets 2 s of slack; the simulator at x600 would otherwise flag every quote as stale.
+26. **Typical spread = median of the last 600 quotes** (at least 20 needed); setups are blocked
+    when the current spread exceeds a configurable multiple of it.
+27. **Recovered history is bid-only.** cTrader trend bars carry one side; storing them with a
+    missing ask is more honest than inventing a spread.
+28. **Credentials prefer the OS keychain** through its command-line tool, avoiding a native
+    dependency; the owner-only JSON file is the fallback and the UI labels it as not secure.

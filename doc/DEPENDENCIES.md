@@ -17,6 +17,9 @@ Versions as of 2026-11-28 (latest stable at the time, verified on Maven Central 
 | kotlin-test (test) | 2.4.21 | Apache-2.0 | Tests |
 | Ktor server test host (test) | 3.6.2 | Apache-2.0 | API tests |
 | TA4J core (test only) | 0.22.6 | MIT | Reference values for indicator tests |
+| protobuf-java (and protoc at build time) | 4.36.2 | BSD-3-Clause | cTrader Open API messages |
+| Protobuf Gradle plugin (com.google.protobuf) | 0.10.1 | BSD-3-Clause | Generates Java classes from `.proto` |
+| Spotware Open API `.proto` files (vendored in `server/src/main/proto`) | upstream main | MIT (`LICENSE-spotware.txt`) | cTrader message definitions |
 
 Build: Gradle 9.5.1 wrapper, Foojay toolchain resolver 1.0.0, daemon JVM Azul Zulu 21.
 
@@ -43,3 +46,5 @@ The license requires naming TradingView as the product creator and linking to
 ## Data
 
 Dukascopy historical datafeed: not a software dependency; see `DATA_SOURCES.md` for terms.
+cTrader Open API: a service used with the user's own application and account; see
+`DATA_SOURCES.md`. Telegram Bot API: optional, with the user's own bot token.

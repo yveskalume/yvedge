@@ -265,3 +265,68 @@ export interface RuleStrategySpec {
 }
 export const RULE_BUILDER_ID = 'rule-builder'
 export const SESSION_CHOICES = ['Any time', 'London', 'New York', 'London or New York', 'London/New York overlap', 'Asian']
+
+// ---------------------------------------------------------------------------------- live market (Phase 5)
+
+export type ConnectionState = 'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'RECONNECTING'
+export interface SymbolLiveStatus {
+  symbol: string; bid: number | null; ask: number | null; spread: number | null; typicalSpread: number | null
+  quoteTime: number | null; quoteAgeMs: number | null; stale: boolean; marketOpen: boolean; forming: ChartBar | null; lastBarTime: number | null
+}
+export interface LiveStatus {
+  provider: string | null; providerName: string | null; simulated: boolean; state: ConnectionState; now: number; connectedSince: number | null
+  reconnects: number; lastError: string | null; staleAfterMs: number; symbols: SymbolLiveStatus[]; events: { time: number; message: string; error: boolean }[]
+}
+export interface LiveSettings { provider: string; environment: 'demo' | 'live'; accountId: number | null }
+export interface CredentialStatus { store: string; secure: boolean; clientId: boolean; clientSecret: boolean; accessToken: boolean; refreshToken: boolean; telegramBotToken: boolean }
+export interface ScannerEntry { id: string; name: string; strategyId: string; params: Record<string, number>; rules: RuleStrategySpec | null; symbols: string[]; enabled: boolean }
+export interface ScannerSettings {
+  enabled: boolean; entries: ScannerEntry[]; accountCurrency: string; equity: Dec; riskPercent: Dec; leverage: Dec; commissionPerLotPerSide: Dec
+  lookbackDays: number; expiryMinutes: number; maxQuoteAgeSeconds: number; maxSpreadMultiple: number; maxSpread: Record<string, number>
+  maxEntryDeviationR: number; maxDailyLossPercent: Dec; telegram: boolean; telegramChatId: string
+}
+export type SetupStatus = 'CONFIRMED' | 'EXPIRED' | 'INVALIDATED'
+export interface TradeSetup {
+  id: string; symbol: string; side: Side; strategyKey: string; strategyName: string; detectedAt: number; bidAtDetection: number; askAtDetection: number
+  proposedEntry: number; stopLoss: number; takeProfit: number | null; sizing: SizingResult | null; spreadAtDetection: number; typicalSpread: number | null
+  expiresAt: number; invalidationConditions: string[]; conditions: Condition[]; warnings: string[]; status: SetupStatus; statusReason: string; statusChangedAt: number
+}
+export interface WatchRow { entryId: string; entryName: string; symbol: string; evaluatedAt: number; state: string; conditions: Condition[] }
+export interface AppNotification { id: number; time: number; kind: string; title: string; body: string; setupId: string | null; telegram: string | null }
+export interface LiveTradeRecord {
+  id: string; setupId: string | null; symbol: string; side: Side; lots: Dec; entryPrice: Dec; entryTime: number; stopLoss: Dec | null; takeProfit: Dec | null
+  exitPrice: Dec | null; exitTime: number | null; commission: Dec; swap: Dec; notes: string; strategyName: string; entryReason: string
+}
+export interface BrokerView {
+  connected: boolean; error: string | null
+  account: { accountId: number; broker: string; live: boolean; currency: string; balance: Dec; leverage: string; accountType: string } | null
+  positions: { id: number; symbol: string; side: Side; lots: Dec; price: number | null; stopLoss: number | null; takeProfit: number | null; openedAt: number | null; swap: Dec; commission: Dec }[]
+  orders: { id: number; symbol: string; side: Side; type: string; lots: Dec; price: number | null; stopLoss: number | null; takeProfit: number | null; createdAt: number | null }[]
+  specs: { symbol: string; brokerSymbol: string; digits: number; pipSize: Dec; contractSize: Dec | null; minLots: Dec | null; lotStep: Dec | null }[]
+}
+
+export const liveApi = {
+  status: () => request<LiveStatus>('GET', '/live/status'),
+  settings: () => request<LiveSettings>('GET', '/live/settings'),
+  saveSettings: (s: LiveSettings) => request<LiveSettings>('PUT', '/live/settings', s),
+  credentials: () => request<CredentialStatus>('GET', '/live/credentials'),
+  saveCredentials: (c: Partial<Record<'clientId' | 'clientSecret' | 'accessToken' | 'refreshToken' | 'telegramBotToken', string>> & { clear?: string[] }) =>
+    request<CredentialStatus>('PUT', '/live/credentials', c),
+  authUrl: () => request<{ url: string; redirectUri: string }>('GET', '/live/ctrader/auth-url'),
+  connect: () => request<LiveStatus>('POST', '/live/connect'),
+  simulate: (from: number, speed: number) => request<LiveStatus>('POST', '/live/simulate', { from, speed }),
+  disconnect: () => request<LiveStatus>('POST', '/live/disconnect'),
+  scanner: () => request<ScannerSettings>('GET', '/live/scanner'),
+  saveScanner: (s: ScannerSettings) => request<ScannerSettings>('PUT', '/live/scanner', s),
+  watch: () => request<WatchRow[]>('GET', '/live/watch'),
+  setups: () => request<TradeSetup[]>('GET', '/live/setups'),
+  setupCheck: (id: string) => request<string[]>('GET', `/live/setups/${id}/check`),
+  dismiss: (id: string) => request('POST', `/live/setups/${id}/dismiss`),
+  notifications: (after: number) => request<AppNotification[]>('GET', `/live/notifications?after=${after}`),
+  testTelegram: () => request<{ result: string }>('POST', '/live/telegram/test'),
+  broker: () => request<BrokerView>('GET', '/live/broker'),
+  trades: () => request<LiveTradeRecord[]>('GET', '/live/trades'),
+  openTrade: (t: Partial<LiveTradeRecord> & { symbol: string; side: Side; lots: Dec; entryPrice: Dec; entryTime: number }) =>
+    request<LiveTradeRecord>('POST', '/live/trades', { id: '', commission: '0', swap: '0', notes: '', strategyName: '', entryReason: '', ...t }),
+  closeTrade: (id: string, body: { exitPrice: Dec; exitTime: number; commission: Dec; swap: Dec; notes?: string }) => request<LiveTradeRecord>('POST', `/live/trades/${id}/close`, body),
+}

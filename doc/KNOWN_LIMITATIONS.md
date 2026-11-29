@@ -9,8 +9,14 @@ matters.
   `Patterns.kt`); it will disagree with a human eye on borderline shapes. Multi-parameter (grid)
   sensitivity is not implemented (one parameter at a time only).
 - Visual strategy builder: no pattern conditions yet, no trailing stops, one position at a time.
-- **Phase 5**: live market data, broker adapters (cTrader, OANDA, MT5), market scanner, signal
-  notifications (desktop, Telegram), live paper trading, economic calendar and news filter.
+- **Phase 5 leftovers**: live paper trading, economic calendar and news filter, OANDA and MT5
+  adapters. cTrader is the only live provider.
+- **Live**: broker holidays and early closes are not modelled (only the weekly FX close and the
+  daily metals break); setups during a holiday are blocked only by the stale-data rule. The first
+  partial live minute is not stored from quotes; it is filled from broker history later.
+  Recovered history bars from cTrader are bid-only (no ask candle), so spreads on those minutes
+  fall back to the instrument's default. One position per setup; partial closes are not
+  recorded.
 - **Tick data** import and tick-level execution. M1 is the finest resolution, so stop/target
   ordering inside one minute is an assumption (flagged per trade).
 - Strategies do not trade automatically inside Market Replay; the strategy assistant explains
@@ -35,6 +41,15 @@ matters.
 - Equity and drawdown charts are sampled for display; metrics use every M1 close.
 
 ## Not verified in this build
+
+- **cTrader Open API against a real account.** The protocol code follows Spotware's published
+  `.proto` files and documentation and is tested against a fake server; it has not been run
+  against a real demo account from the build environment. Expect small fixes on first use
+  (symbol names that differ by broker, for example).
+- **macOS keychain**: the `security` tool takes the secret as an argument, so it is visible in the
+  local process list for the instant the command runs. Linux `secret-tool` reads it from stdin.
+  Without either tool, secrets go to `data/credentials.json` with owner-only permissions, and the
+  UI says so.
 
 - Dukascopy's terms of use (see `DATA_SOURCES.md`).
 - Downloads of many months were not completed from the build environment because the feed

@@ -28,8 +28,15 @@
   - `replay`: `ReplaySession` (cursor over M1 bars, deterministic rebuild from actions).
   - `backtest`: `Backtester`, `MetricsCalculator`, `AnalyticsCalculator`, `Warnings`,
     `DrawdownTracker`.
+  - `live`: `Quote`, `LiveBarBuilder` (quotes to M1 bars), `TradingCalendar`, `TradeSetup` and
+    `SetupRules` (safety blockers, setup lifecycle), `LiveTrades` (manual trade P&L).
 - **server**: `Main.kt` wiring (`AppContext`), `Routes.kt` (HTTP API), `db/` (JDBC wrapper,
   migrations, stores), `data/` (providers, CSV parser, import jobs), services.
+  - `live/`: `LiveDataProvider` (cTrader in `CTrader.kt`, `SimulatedLiveProvider`),
+    `LiveMarketService` (reconnection, bar building, persistence, gap recovery, staleness),
+    `ScannerService` (strategy evaluation on closed candles, setups), `NotificationCenter`
+    (in-app and Telegram), `LiveTradesService`, `CredentialStore` (keychain or owner-only file),
+    `LiveController` (settings, OAuth, connect).
 - **web**: React app. `api.ts` (typed client), `chart/` (chart wrapper, drawing primitive),
   `pages/`, `format.ts` (pure, tested formatting and time-zone maths).
 
@@ -73,6 +80,13 @@ are stored as JSON produced by the same serializers the API uses.
 | `POST /api/risk/size` | Position size calculator |
 | `GET /api/trades`, `PUT /api/trades/{key}/journal`, `GET /api/trades.csv` | Journal |
 | `GET/PUT /api/drawings/{symbol}`, `GET /api/settings`, `PUT /api/settings/{key}` | UI state |
+| `GET /api/live/status`, `POST /api/live/(connect,simulate,disconnect)` | Live feed state and control |
+| `GET/PUT /api/live/settings`, `GET/PUT /api/live/credentials`, `GET /api/live/ctrader/(auth-url,callback)` | Provider settings, write-only credentials, OAuth |
+| `GET/PUT /api/live/scanner`, `GET /api/live/watch` | Scanner configuration and per-strategy reasoning |
+| `GET /api/live/setups[/{id}]`, `GET .../check`, `POST .../dismiss` | Trade setups and live blockers |
+| `GET /api/live/notifications?after=`, `POST /api/live/telegram/test` | Notifications |
+| `GET /api/live/broker` | Read-only broker account, positions, orders, specs |
+| `GET/POST /api/live/trades`, `POST /api/live/trades/{id}/close` | Trades placed manually at the broker |
 
 Monetary values are JSON strings (exact decimals). Errors are `{"error": "...", "details": []}`
 with 400/404/500.

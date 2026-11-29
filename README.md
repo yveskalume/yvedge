@@ -40,7 +40,13 @@ on 127.0.0.1 because there is no authentication.
    strategy sees on the revealed candles. Sessions are saved and resumable.
 4. **Strategies / Backtesting**: configure a reference strategy, run it over a period with
    in-sample/out-of-sample or walk-forward validation, inspect every trade.
-5. **Trading Journal**: every simulated trade is recorded; add notes, tags, screenshots and
+5. **Live** (optional): connect a free cTrader demo account (setup in `doc/DATA_SOURCES.md`) or
+   run the simulated feed over stored history. The scanner evaluates your strategies on each
+   closed candle and proposes setups with entry, stop, target, size and the reasons, blocked
+   when data is stale, the spread is wide or the market is closed. YvEdge never places orders:
+   you trade at your broker and record the fill. Notifications in-app, on the desktop and on
+   Telegram.
+6. **Trading Journal**: every simulated trade is recorded; add notes, tags, screenshots and
    whether you followed your rules. Export to CSV.
 
 ## Development
@@ -61,7 +67,7 @@ See `AGENTS.md` for conventions and correctness rules.
 | `doc/PRODUCT.md` | Product requirements |
 | `doc/ARCHITECTURE.md` | Modules, data flow, domain model, API |
 | `doc/SIMULATION.md` | Execution model and every simulation assumption |
-| `doc/DATA_SOURCES.md` | Dukascopy and CSV import, formats, terms |
+| `doc/DATA_SOURCES.md` | Dukascopy and CSV import, cTrader live setup, formats, terms |
 | `doc/STRATEGIES.md` | Reference strategies and their exact rules |
 | `doc/CUSTOM_INDICATORS.md` | Writing an indicator |
 | `doc/CUSTOM_STRATEGIES.md` | Writing a strategy |
