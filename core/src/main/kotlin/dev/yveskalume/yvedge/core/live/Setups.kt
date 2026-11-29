@@ -66,6 +66,10 @@ data class MarketCheck(
     /** Setup is invalidated when price moved more than this fraction of the stop distance past the entry. */
     val maxEntryDeviationR: Double,
     val dailyLossReached: Boolean,
+    /** News filter result at [now] for the setup's symbol (null = filter not configured). */
+    val news: dev.yveskalume.yvedge.core.calendar.NewsCheck? = null,
+    /** Whether a NOT_EVALUATED news check blocks entries (policy SKIP_ENTRY). */
+    val newsUnavailableBlocks: Boolean = false,
 )
 
 object SetupRules {
@@ -89,11 +93,21 @@ object SetupRules {
         if (!c.marketOpen) out += "Market is closed"
         if (c.now >= setup.expiresAt) out += "Signal expired"
         if (c.dailyLossReached) out += "Daily loss limit reached"
+        newsProblem(c)?.let { out += it }
         val sizing = setup.sizing
         if (sizing == null) out += "Instrument specification missing: position size unknown"
         else if (!sizing.ok) out += sizing.messages.ifEmpty { listOf("Position size outside the risk budget") }.joinToString(" ")
         if (q != null) movedProblem(setup, q, c)?.let { out += it }
         return out
+    }
+
+    fun newsProblem(c: MarketCheck): String? {
+        val n = c.news ?: return null
+        return when {
+            n.status == dev.yveskalume.yvedge.core.calendar.NewsStatus.BLOCKED -> "News blackout: ${n.reason}"
+            n.status == dev.yveskalume.yvedge.core.calendar.NewsStatus.NOT_EVALUATED && c.newsUnavailableBlocks -> "News filter could not be evaluated: ${n.reason}"
+            else -> null
+        }
     }
 
     /** Price-based invalidation: stop already touched, or entry chased too far. */
@@ -124,18 +138,21 @@ object SetupRules {
         val q = c.quote
         // Transient conditions (stale data, wide spread, closed market) are warnings while live;
         // only market moves and limits that cannot recover invalidate the setup.
-        val hard = listOfNotNull(q?.let { movedProblem(setup, it, c) }, if (c.dailyLossReached) "Daily loss limit reached" else null)
+        // A scheduled news blackout is known in advance and outlasts most signals, so it invalidates.
+        val blackout = c.news?.takeIf { it.status == dev.yveskalume.yvedge.core.calendar.NewsStatus.BLOCKED }?.let { "News blackout: ${it.reason}" }
+        val hard = listOfNotNull(q?.let { movedProblem(setup, it, c) }, if (c.dailyLossReached) "Daily loss limit reached" else null, blackout)
         return if (hard.isNotEmpty()) setup.copy(status = SetupStatus.INVALIDATED, statusReason = hard.joinToString("; "), statusChangedAt = c.now) else setup
     }
 
-    fun invalidationConditions(side: Side, stop: Double, entry: Double, maxDevR: Double, expiresAt: Long): List<String> {
+    fun invalidationConditions(side: Side, stop: Double, entry: Double, maxDevR: Double, expiresAt: Long, newsFilter: Boolean = false): List<String> {
         val r = abs(entry - stop)
-        return listOf(
+        return listOfNotNull(
             "Price trades through the stop loss %.5f before entry".format(stop),
             if (side == Side.BUY) "Ask rises above %.5f (%.2f R past the entry)".format(entry + maxDevR * r, maxDevR)
             else "Bid falls below %.5f (%.2f R past the entry)".format(entry - maxDevR * r, maxDevR),
             "Not entered before %s UTC".format(java.time.Instant.ofEpochMilli(expiresAt).toString().take(16).replace('T', ' ')),
             "Market data becomes stale, the spread widens beyond the limit, or the market closes (entry blocked)",
+            if (newsFilter) "A scheduled news blackout starts before entry" else null,
         )
     }
 }

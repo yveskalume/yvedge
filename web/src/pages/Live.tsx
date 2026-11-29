@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Copy, Link2, Plug, PlugZap, Play, Send, Trash2, X } from 'lucide-react'
 import {
-  api, liveApi, strategyApi, RULE_BUILDER_ID, type ChartData, type LiveStatus, type LiveTradeRecord, type ScannerEntry, type ScannerSettings,
+  api, calendarApi, liveApi, strategyApi, RULE_BUILDER_ID, type LiveNews, type ChartData, type LiveStatus, type LiveTradeRecord, type ScannerEntry, type ScannerSettings,
   type Side, type Timeframe, type TradeSetup,
 } from '../api'
 import { ChartArea, DEFAULT_INDICATORS, InstrumentSelect, TimeframeSelect, type IndicatorConfig } from '../chart/ChartArea'
 import type { PriceLevel } from '../chart/Chart'
 import { durationLabel, formatDateTime, formatMoney, formatPrice, parseDecimal, signClass, zonedLocalToMs } from '../format'
+import { NewsFilterFields } from './NewsFilterFields'
+import { relativeTime } from '../calendar'
 import { Empty, ErrorBox, Field, Loading, Modal, Notice, Panel, Stat, Tabs, useApp, useAsync, usePersistentState, useResizable } from '../ui'
 
 const STATE_LABEL: Record<string, string> = { DISCONNECTED: 'Disconnected', CONNECTING: 'Connecting', CONNECTED: 'Connected', RECONNECTING: 'Reconnecting' }
@@ -102,6 +104,7 @@ export function Live() {
       <aside style={{ width: right.size }} className="shrink-0 flex flex-col gap-1.5 p-1.5 overflow-y-auto border-l border-l-line">
         {selectedSetup && <SetupDetail setup={selectedSetup} status={status} onClose={() => setSelected(null)} onChanged={setups.reload} />}
         <QuotesPanel status={status} onSelect={setSymbol} />
+        <NewsPanel minute={Math.floor(status.now / 60000)} />
         <ScannerPanel />
         <ProviderPanel />
         <NotificationPrefs />
@@ -583,6 +586,10 @@ function ScannerPanel() {
           </div>
         </details>
         <details>
+          <summary className="cursor-pointer label">News filter{draft.newsFilter?.enabled ? ': on' : ': off'}</summary>
+          <NewsFilterFields value={draft.newsFilter} onChange={v => setDraft({ ...draft, newsFilter: v })} idPrefix="Scanner" />
+        </details>
+        <details>
           <summary className="cursor-pointer label">Telegram notifications</summary>
           <TelegramSettings draft={draft} setDraft={setDraft} />
         </details>
@@ -624,6 +631,41 @@ function NotificationPrefs() {
         )}
         <div className="label leading-snug">In-app notifications always appear while YvEdge is open. Notifications are only sent for signals on fresh data.</div>
       </div>
+    </Panel>
+  )
+}
+
+/** News filter state per scanned instrument and the next matching events, on the live clock. */
+function NewsPanel({ minute }: { minute: number }) {
+  const { settings } = useApp()
+  const [news, setNews] = useState<LiveNews | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => { calendarApi.live().then(n => { setNews(n); setError(null) }, e => setError(e.message)) }, [minute])
+  const label = (s: string) => s === 'BLOCKED' ? 'Blackout' : s === 'CLEAR' ? 'Clear' : s === 'NOT_EVALUATED' ? 'Not evaluated' : 'Filter off'
+  return (
+    <Panel className="shrink-0" title="News" collapsible>
+      {error ? <div className="p-2"><ErrorBox message={error} /></div> : !news ? <div className="h-12"><Loading /></div> : (
+        <div className="p-2 flex flex-col gap-1.5">
+          <table className="data-table"><tbody>
+            {news.symbols.map(s => (
+              <tr key={s.symbol} title={s.check.reason}>
+                <td className="font-medium">{s.symbol}</td>
+                <td className={s.check.status === 'BLOCKED' ? 'warn font-medium' : s.check.status === 'NOT_EVALUATED' ? 'warn' : 'text-muted'}>{label(s.check.status)}</td>
+                <td className="text-right label">{s.next ? `${s.next.currency} ${relativeTime(s.next.time, news.now)}` : 'no event listed'}</td>
+              </tr>
+            ))}
+          </tbody></table>
+          {news.symbols.some(s => s.check.status === 'NOT_EVALUATED') && <div className="label leading-snug warn">No calendar data covers the current period: import or fetch it on the Calendar page.</div>}
+          {news.upcoming.length > 0 && <>
+            <div className="label">Next {news.filter.minImpact.toLowerCase()}+ impact events (48 h)</div>
+            {news.upcoming.slice(0, 6).map((e, i) => (
+              <div key={i} className={`flex gap-2 ${e.time < news.now ? 'text-muted' : ''}`} title={formatDateTime(e.time, settings.timeZone)}>
+                <span className="num w-[86px] shrink-0">{relativeTime(e.time, news.now)}</span><span className="num font-medium">{e.currency}</span><span className="truncate">{e.title}</span>
+              </div>
+            ))}
+          </>}
+        </div>
+      )}
     </Panel>
   )
 }

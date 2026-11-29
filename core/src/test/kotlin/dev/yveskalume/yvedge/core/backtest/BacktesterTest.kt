@@ -1,6 +1,14 @@
 package dev.yveskalume.yvedge.core.backtest
 
 import dev.yveskalume.yvedge.core.bd
+import dev.yveskalume.yvedge.core.calendar.CalendarCoverage
+import dev.yveskalume.yvedge.core.calendar.CalendarData
+import dev.yveskalume.yvedge.core.calendar.EconomicEvent
+import dev.yveskalume.yvedge.core.calendar.EventCategory
+import dev.yveskalume.yvedge.core.calendar.Impact
+import dev.yveskalume.yvedge.core.calendar.NewsFilterConfig
+import dev.yveskalume.yvedge.core.calendar.NewsStatus
+import dev.yveskalume.yvedge.core.calendar.UnavailablePolicy
 import dev.yveskalume.yvedge.core.execution.AskSource
 import dev.yveskalume.yvedge.core.execution.ExecutionConfig
 import dev.yveskalume.yvedge.core.execution.ExitReason
@@ -133,5 +141,63 @@ class BacktesterTest {
         assertEquals(bd("200"), d.maxDrawdown)
         assertEquals(bd("18.1818"), d.maxDrawdownPercent)
         assertEquals(3 * 60_000L, d.maxDurationMs) // from the 1100 peak (t1) to t4
+    }
+
+    // ------------------------------------------------------------------ news filter (synthetic events)
+
+    private fun syntheticEvent(time: Long, impact: Impact = Impact.HIGH) =
+        EconomicEvent(time, "USD", "SYNTHETIC test release", impact, EventCategory.OTHER, importId = "test")
+
+    private val fullCoverage = CalendarCoverage("test", "test", "synthetic", t(0) - 86_400_000L, t(14_400) + 86_400_000L, listOf("USD", "EUR"), Impact.LOW, 0, 0)
+    private val news = NewsFilterConfig(enabled = true, minutesBefore = 30, minutesAfter = 30)
+
+    @Test
+    fun `news blackout skips entries around an event and leaves the rest of the window alone`() {
+        val base = Backtester.run(Instrument.EURUSD, data, config, EmaCrossoverStrategy)
+        val target = base.trades[2]
+        val signal = base.entryContexts.getValue(target.positionId).signalTime
+        val calendar = CalendarData(listOf(syntheticEvent(signal + 10 * 60_000L)), listOf(fullCoverage))
+        val r = Backtester.run(Instrument.EURUSD, data, config.copy(newsFilter = news), EmaCrossoverStrategy, calendar = calendar)
+
+        val report = r.newsFilter!!
+        assertTrue(report.blocked >= 1, "expected a blocked entry")
+        assertEquals(0, report.notEvaluated)
+        assertEquals(100.0, report.windowCoveragePercent, 1e-9)
+        assertTrue(r.trades.none { r.entryContexts.getValue(it.positionId).signalTime == signal }, "the signal inside the blackout must not trade")
+        assertTrue(r.rejectedOrders.any { it.contains("news blackout") && it.contains("SYNTHETIC test release") })
+        assertTrue(r.log.any { it.time == signal && it.action.contains("entry skipped (news blackout)") })
+        // Everything that closed before the blackout is identical.
+        assertEquals(base.trades.filter { it.exitTime < signal - 30 * 60_000L }, r.trades.filter { it.exitTime < signal - 30 * 60_000L })
+        assertTrue(r.entryContexts.values.all { it.news?.status == NewsStatus.CLEAR })
+        assertTrue(r.assumptions.any { it.startsWith("News filter:") })
+    }
+
+    @Test
+    fun `news filter without calendar data is reported as not evaluated`() {
+        val base = Backtester.run(Instrument.EURUSD, data, config, EmaCrossoverStrategy)
+        val flagged = Backtester.run(Instrument.EURUSD, data, config.copy(newsFilter = news), EmaCrossoverStrategy)
+        assertEquals(base.trades, flagged.trades, "ALLOW_AND_FLAG takes the same entries")
+        val report = flagged.newsFilter!!
+        assertEquals(report.entrySignals, report.notEvaluated)
+        assertEquals(0.0, report.windowCoveragePercent)
+        assertTrue(flagged.warnings.any { it.startsWith("News filter could not be evaluated: no economic calendar data") })
+        assertTrue(flagged.entryContexts.values.all { it.news?.status == NewsStatus.NOT_EVALUATED })
+
+        val strict = Backtester.run(Instrument.EURUSD, data, config.copy(newsFilter = news.copy(whenUnavailable = UnavailablePolicy.SKIP_ENTRY)), EmaCrossoverStrategy)
+        assertEquals(0, strict.trades.size)
+        assertEquals(strict.newsFilter!!.entrySignals, strict.newsFilter!!.skippedNotEvaluated)
+        assertNull(base.newsFilter)
+    }
+
+    @Test
+    fun `events and their released values after a cut do not change earlier trades`() {
+        val cut = t(8_000)
+        val early = syntheticEvent(t(4_000))
+        val a = CalendarData(listOf(early, syntheticEvent(t(10_000))), listOf(fullCoverage))
+        val b = CalendarData(listOf(early, syntheticEvent(t(9_000), Impact.HIGH).copy(actual = "999"), syntheticEvent(t(12_000))), listOf(fullCoverage))
+        val ra = Backtester.run(Instrument.EURUSD, data, config.copy(newsFilter = news), EmaCrossoverStrategy, calendar = a)
+        val rb = Backtester.run(Instrument.EURUSD, data, config.copy(newsFilter = news), EmaCrossoverStrategy, calendar = b)
+        assertEquals(ra.trades.filter { it.exitTime < cut }, rb.trades.filter { it.exitTime < cut })
+        assertEquals(ra.log.filter { it.time < cut }, rb.log.filter { it.time < cut })
     }
 }

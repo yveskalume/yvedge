@@ -76,6 +76,43 @@ other extreme, close) on a clock running 1-600 times real time. It exists to try
 setups offline. Everything it produces is labelled SIMULATED and nothing is written back to the
 bar store.
 
+## Economic calendar
+
+Used by the news filter (backtests and live scanner) and shown on the **Calendar** page. Events
+are stored in SQLite (`calendar_imports`, `economic_events`) with the import they came from.
+
+**CSV import** (Calendar page, or `POST /api/calendar/imports/csv?tz=&from=&to=&currencies=&minImpact=`
+with the file as the body). A header row is required; columns are matched by name:
+
+| Column | Accepted names | Values |
+|---|---|---|
+| time | `datetime`, `timestamp`, or `date` + `time` | ISO-8601 with offset or `Z`; local `yyyy-MM-dd HH:mm[:ss]`; `MM-dd-yyyy` / `dd/MM/yyyy` style dates; `8:30am`; `All Day`, `Tentative` (no exact time) |
+| currency | `currency`, `ccy`, `country` | ISO code, or US, EU/EZ, UK/GB, JP, CH, CA, AU, NZ, CN and their names |
+| impact | `impact`, `importance`, `volatility` | high/medium/low, H/M/L, 3/2/1; `holiday` and `non-economic` count as low |
+| event | `event`, `title`, `name` | free text; the category (NFP, CPI, PPI, FOMC, rate decision, GDP, other) is derived from it unless a `category` column is given |
+| optional | `actual`, `forecast`/`consensus`, `previous`/`prior`, `category` | text |
+
+Times without an offset are read in the time zone given with the import (default UTC) and stored
+in UTC. Lines that fail are skipped and reported. The import also records what it **covers**: the
+period (default first to last event day, UTC), the currencies (default: those in the file) and
+the lowest impact present. Set them explicitly when the file is a complete export of a longer
+period or of currencies that had no events; claim only what the file lists completely, since the
+news filter treats a covered period without events as "no news".
+
+Where to get files: export from a calendar site whose terms allow it, or build the file from
+official release schedules (BLS for NFP, CPI and PPI; the Federal Reserve FOMC calendar; BEA for
+GDP; ECB, BoE and other central-bank calendars). YvEdge ships no calendar data: none of these
+were verified to allow redistribution.
+
+**Forex Factory weekly export** (optional, Calendar page > Online source). Fetches
+`https://nfs.faireconomy.media/ff_calendar_thisweek.json`: this week's events for the major
+currencies, times in US Eastern time, all impact levels. Coverage is recorded as Sunday 00:00 to
+Sunday 00:00 New York of that week. A re-fetch of the same week replaces the earlier one
+(updating released values). Fetched only on request or every 6 hours when auto-refresh is on, and
+at most once every 5 minutes. It has no history, so it cannot back a backtest. Check the site's
+terms before relying on it. The parser is tested against the documented format with synthetic
+data; the live endpoint was not reachable from the build environment.
+
 ## Planned
 
 - Tick data import for more accurate intrabar execution (format support is designed for in

@@ -195,11 +195,17 @@ export interface Analytics {
   rDistribution: Bucket[]; durationDistribution: Bucket[]; bySession: Bucket[]; byWeekday: Bucket[]; bySide: Bucket[]; byRegime: Bucket[]; byInstrument: Bucket[]
 }
 export interface Condition { label: string; status: 'SATISFIED' | 'PENDING' | 'FAILED' | 'INVALIDATED'; detail: string }
-export interface EntryContext { signalTime: number; conditions: Condition[]; indicatorValues: Record<string, number | null>; regime: string }
+export interface EntryContext { signalTime: number; conditions: Condition[]; indicatorValues: Record<string, number | null>; regime: string; news: NewsCheck | null }
 export interface BacktestConfig {
   strategyId: string; params: Record<string, number>; symbol: string; from: number; to: number
   execution: Partial<ExecutionConfig>; limits: Partial<RiskLimits>; riskPercent: Dec; warmupDays: number
   rules?: RuleStrategySpec | null
+  newsFilter?: NewsFilterConfig
+}
+export interface NewsFilterEntry { time: number; status: NewsStatus; reason: string; skipped: boolean; eventTime: number | null; eventTitle: string | null; eventCurrency: string | null }
+export interface NewsFilterReport {
+  config: NewsFilterConfig; currencies: string[]; entrySignals: number; blocked: number; notEvaluated: number; skippedNotEvaluated: number
+  windowCoveragePercent: number; coverage: CalendarCoverage[]; entries: NewsFilterEntry[]
 }
 export interface BacktestResult {
   config: BacktestConfig & { execution: ExecutionConfig; limits: RiskLimits }; strategyName: string; strategyVersion: number; resolvedParams: Record<string, number>
@@ -208,7 +214,7 @@ export interface BacktestResult {
   trades: Trade[]; entryContexts: Record<string, EntryContext>; equity: { time: number; balance: Dec; equity: Dec }[]
   metrics: Metrics; analytics: Analytics; warnings: string[]
   log: { time: number; state: string; action: string; conditions: Condition[] }[]
-  rejectedOrders: string[]; assumptions: string[]
+  rejectedOrders: string[]; assumptions: string[]; newsFilter: NewsFilterReport | null
 }
 export type ValidationMode = 'NONE' | 'IN_OUT_OF_SAMPLE' | 'WALK_FORWARD' | 'SENSITIVITY'
 export interface BacktestRequest { name: string; config: BacktestConfig; validation: { mode: ValidationMode; inSamplePercent: number; folds: number; parameters?: string[] } }
@@ -283,7 +289,7 @@ export interface ScannerEntry { id: string; name: string; strategyId: string; pa
 export interface ScannerSettings {
   enabled: boolean; entries: ScannerEntry[]; accountCurrency: string; equity: Dec; riskPercent: Dec; leverage: Dec; commissionPerLotPerSide: Dec
   lookbackDays: number; expiryMinutes: number; maxQuoteAgeSeconds: number; maxSpreadMultiple: number; maxSpread: Record<string, number>
-  maxEntryDeviationR: number; maxDailyLossPercent: Dec; telegram: boolean; telegramChatId: string
+  maxEntryDeviationR: number; maxDailyLossPercent: Dec; telegram: boolean; telegramChatId: string; newsFilter: NewsFilterConfig
 }
 export type SetupStatus = 'CONFIRMED' | 'EXPIRED' | 'INVALIDATED'
 export interface TradeSetup {
@@ -329,4 +335,46 @@ export const liveApi = {
   openTrade: (t: Partial<LiveTradeRecord> & { symbol: string; side: Side; lots: Dec; entryPrice: Dec; entryTime: number }) =>
     request<LiveTradeRecord>('POST', '/live/trades', { id: '', commission: '0', swap: '0', notes: '', strategyName: '', entryReason: '', ...t }),
   closeTrade: (id: string, body: { exitPrice: Dec; exitTime: number; commission: Dec; swap: Dec; notes?: string }) => request<LiveTradeRecord>('POST', `/live/trades/${id}/close`, body),
+}
+
+// ------------------------------------------------------------------------------------ economic calendar
+
+export type Impact = 'LOW' | 'MEDIUM' | 'HIGH'
+export const IMPACTS: Impact[] = ['LOW', 'MEDIUM', 'HIGH']
+export type EventCategory = 'NFP' | 'CPI' | 'PPI' | 'FOMC' | 'RATE_DECISION' | 'GDP' | 'OTHER'
+export const EVENT_CATEGORIES: EventCategory[] = ['NFP', 'CPI', 'PPI', 'FOMC', 'RATE_DECISION', 'GDP', 'OTHER']
+export const CATEGORY_LABEL: Record<EventCategory, string> = { NFP: 'NFP', CPI: 'CPI', PPI: 'PPI', FOMC: 'FOMC', RATE_DECISION: 'Rate decision', GDP: 'GDP', OTHER: 'Other' }
+export interface EconomicEvent {
+  time: number; currency: string; title: string; impact: Impact; category: EventCategory; allDay: boolean
+  actual: string | null; forecast: string | null; previous: string | null; importId: string; source: string
+}
+export interface CalendarCoverage { id: string; source: string; label: string; from: number; to: number; currencies: string[]; minImpact: Impact; importedAt: number; events: number }
+export interface CalendarImportResult { coverage: CalendarCoverage; inserted: number; duplicates: number; skipped: number; errors: string[]; notes: string[] }
+export interface CalendarProviderInfo { id: string; name: string; description: string; url: string; autoRefresh: boolean; lastFetch: number | null; lastResult: string | null; lastError: string | null }
+export type UnavailablePolicy = 'ALLOW_AND_FLAG' | 'SKIP_ENTRY'
+export interface NewsFilterConfig {
+  enabled: boolean; minutesBefore: number; minutesAfter: number; minImpact: Impact; categories: EventCategory[]; currencies: string[]; whenUnavailable: UnavailablePolicy
+}
+export const DEFAULT_NEWS_FILTER: NewsFilterConfig = { enabled: false, minutesBefore: 30, minutesAfter: 30, minImpact: 'HIGH', categories: [], currencies: [], whenUnavailable: 'ALLOW_AND_FLAG' }
+export type NewsStatus = 'DISABLED' | 'CLEAR' | 'BLOCKED' | 'NOT_EVALUATED'
+export interface NewsCheck { status: NewsStatus; reason: string; event: EconomicEvent | null; currencies: string[] }
+export interface SymbolNews { symbol: string; currencies: string[]; check: NewsCheck; next: EconomicEvent | null }
+export interface LiveNews { now: number; filter: NewsFilterConfig; symbols: SymbolNews[]; upcoming: EconomicEvent[] }
+export interface SessionInterval { name: string; from: number; to: number }
+
+export const calendarApi = {
+  events: (from: number, to: number, currencies: string[] = [], minImpact: Impact = 'LOW') =>
+    request<EconomicEvent[]>('GET', `/calendar/events?from=${from}&to=${to}&minImpact=${minImpact}${currencies.length ? `&currencies=${currencies.join(',')}` : ''}`),
+  imports: () => request<CalendarCoverage[]>('GET', '/calendar/imports'),
+  deleteImport: (id: string) => request('DELETE', `/calendar/imports/${id}`),
+  importCsv: (file: File, o: { tz: string; from?: string; to?: string; currencies?: string; minImpact?: Impact | '' }) =>
+    file.text().then(text => request<CalendarImportResult>('POST', `/calendar/imports/csv?${new URLSearchParams({
+      tz: o.tz, filename: file.name, from: o.from ?? '', to: o.to ?? '', minImpact: o.minImpact ?? '', ...(o.currencies ? { currencies: o.currencies } : {}),
+    })}`, text, true)),
+  providers: () => request<CalendarProviderInfo[]>('GET', '/calendar/providers'),
+  fetch: (id: string) => request<CalendarImportResult>('POST', `/calendar/providers/${id}/fetch`),
+  autoRefresh: (id: string, enabled: boolean) => request<CalendarProviderInfo[]>('PUT', `/calendar/providers/${id}/auto-refresh`, { enabled }),
+  check: (symbol: string, time: number, filter: NewsFilterConfig) => request<NewsCheck>('POST', '/calendar/check', { symbol, time, filter }),
+  live: () => request<LiveNews>('GET', '/calendar/live'),
+  sessions: (from: number, to: number) => request<SessionInterval[]>('GET', `/sessions/timeline?from=${from}&to=${to}`),
 }

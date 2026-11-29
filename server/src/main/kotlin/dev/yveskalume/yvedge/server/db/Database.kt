@@ -170,6 +170,32 @@ class Database(val path: Path) {
                 telegram TEXT
             )
             """.trimIndent(),
+            """
+            CREATE TABLE calendar_imports (
+                id TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                label TEXT NOT NULL,
+                from_ms INTEGER NOT NULL,
+                to_ms INTEGER NOT NULL,
+                currencies TEXT NOT NULL,
+                min_impact TEXT NOT NULL,
+                imported_at INTEGER NOT NULL
+            );
+            CREATE TABLE economic_events (
+                import_id TEXT NOT NULL REFERENCES calendar_imports(id) ON DELETE CASCADE,
+                time INTEGER NOT NULL,
+                currency TEXT NOT NULL,
+                title TEXT NOT NULL,
+                impact TEXT NOT NULL,
+                category TEXT NOT NULL,
+                all_day INTEGER NOT NULL DEFAULT 0,
+                actual TEXT,
+                forecast TEXT,
+                previous TEXT,
+                PRIMARY KEY (import_id, time, currency, title)
+            );
+            CREATE INDEX economic_events_time ON economic_events(time)
+            """.trimIndent(),
         )
     }
 }
