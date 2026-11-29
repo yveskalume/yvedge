@@ -88,6 +88,7 @@ class LiveMarketService(
     private val tickListeners = CopyOnWriteArrayList<(Long) -> Unit>()
     private var loop: Job? = null
     private var ticker: Job? = null
+    @Volatile private var recovery: Job? = null
 
     val activeProvider: LiveDataProvider? get() = provider
 
@@ -131,7 +132,9 @@ class LiveMarketService(
                     // The minute in progress started before we were connected: do not store it from
                     // quotes; history recovery fills it once it is complete.
                     persistFrom = Timeframe.M1.bucketEnd(p.now())
-                    if (!p.simulated) launch { recover(p, instruments); delay(maxOf(1_000L, persistFrom - p.now() + 5_000)); recover(p, instruments) }
+                    // Recovery runs beside the connection loop: a failure there must never stop the loop.
+                    recovery?.cancel()
+                    if (!p.simulated) recovery = scope.launch { recover(p, instruments); delay(maxOf(1_000L, persistFrom - p.now() + 5_000)); recover(p, instruments) }
                     val reason = closed.await()
                     if (wanted) log("Disconnected: $reason", error = true)
                     lastError = reason
@@ -171,7 +174,7 @@ class LiveMarketService(
 
     private fun stopBlocking() {
         wanted = false
-        loop?.cancel(); ticker?.cancel()
+        loop?.cancel(); ticker?.cancel(); recovery?.cancel()
         loop = null; ticker = null
         provider?.let { p -> scope.launch { runCatching { p.stop() } } }
         state = ConnectionState.DISCONNECTED
@@ -205,8 +208,10 @@ class LiveMarketService(
                 val got = p.history(inst, from, to)
                 val r = bars.insert(inst.symbol, got, "${p.id}-history")
                 if (r.inserted > 0) log("Recovered ${r.inserted} missing ${inst.symbol} minute(s) from ${p.name}")
-            } catch (e: Exception) {
-                log("History recovery for ${inst.symbol} failed: ${e.message}", error = true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                log("History recovery for ${inst.symbol} failed: ${e.message ?: e::class.simpleName}", error = true)
             }
         }
     }
