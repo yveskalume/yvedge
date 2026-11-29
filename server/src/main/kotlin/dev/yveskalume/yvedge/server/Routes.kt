@@ -30,6 +30,7 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.RoutingCall
+import dev.yveskalume.yvedge.server.paper.paperRoutes
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
@@ -89,6 +90,7 @@ fun Application.module(ctx: AppContext) {
     install(CallLogging) { level = Level.INFO; filter { it.request.local.uri.startsWith("/api") } }
     install(StatusPages) {
         exception<NotFoundException> { call, e -> call.respond(HttpStatusCode.NotFound, ApiError(e.message ?: "Not found")) }
+        exception<ConflictException> { call, e -> call.respond(HttpStatusCode.Conflict, ApiError(e.message ?: "Not possible right now")) }
         exception<IllegalArgumentException> { call, e -> call.respond(HttpStatusCode.BadRequest, ApiError(e.message ?: "Bad request")) }
         exception<ConversionUnavailableException> { call, e -> call.respond(HttpStatusCode.BadRequest, ApiError(e.message ?: "Conversion unavailable")) }
         exception<kotlinx.serialization.SerializationException> { call, e -> call.respond(HttpStatusCode.BadRequest, ApiError("Invalid request body: ${e.message}")) }
@@ -218,6 +220,7 @@ fun Application.module(ctx: AppContext) {
 
             // ---------------------------------------------------------------- live market (Phase 5)
             liveRoutes(ctx)
+            paperRoutes(ctx)
 
             // ---------------------------------------------------------------- economic calendar and sessions
             calendarRoutes(ctx)

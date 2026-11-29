@@ -25,6 +25,8 @@ object StrategyEvaluator {
         from: Long,
         account: AccountSnapshot,
         positions: List<Position> = emptyList(),
+        /** Positions the strategy holds at each evaluation time; defaults to [positions] for every evaluation. */
+        positionsAt: (Long) -> List<Position> = { positions },
     ): List<TimedEvaluation> {
         val p = definition.resolve(params)
         val entry = definition.entryTimeframe(p)
@@ -42,7 +44,7 @@ object StrategyEvaluator {
                 if (after != before) { counts[tf] = after; if (tf == entry) closed = true }
             }
             if (!closed || now <= from) continue
-            val ctx = StrategyContext(now, instrument, account, positions,
+            val ctx = StrategyContext(now, instrument, account, positionsAt(now),
                 tfs.associateWith { FrameView(frames.getValue(it), counts.getValue(it)) }, bar.bid.close, bar.ask?.close)
             out += TimedEvaluation(now, instance.evaluate(ctx))
         }

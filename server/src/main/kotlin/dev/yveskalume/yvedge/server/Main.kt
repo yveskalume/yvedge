@@ -25,6 +25,7 @@ import dev.yveskalume.yvedge.server.live.NotificationCenter
 import dev.yveskalume.yvedge.server.live.ScannerService
 import dev.yveskalume.yvedge.server.live.TelegramSender
 import dev.yveskalume.yvedge.server.live.TokenExchanger
+import dev.yveskalume.yvedge.server.paper.PaperTradingService
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +63,8 @@ class AppContext(
     val notifications = NotificationCenter(db, credentials, telegram) { scanner.settings().telegramChatId }
     val scanner: ScannerService = ScannerService(db, settings, instruments, bars, live, backtests, notifications, { liveTrades.realisedToday(it) }) { calendar.store.around(it) }
     val liveController = LiveController(settings, credentials, instruments, bars, live, scope, tokenExchanger)
+    // Live paper trading: simulated execution on live minutes, journalled as source "paper".
+    val paper = PaperTradingService(db, instruments, bars, live, backtests, trades, notifications) { calendar.store.around(it) }
 
     private fun scannerSettingsCurrency() = scanner.settings().accountCurrency
 }

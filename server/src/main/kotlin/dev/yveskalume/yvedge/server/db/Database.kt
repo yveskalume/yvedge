@@ -196,6 +196,35 @@ class Database(val path: Path) {
             );
             CREATE INDEX economic_events_time ON economic_events(time)
             """.trimIndent(),
+            // Live paper trading: each account keeps the exact bars and commands it processed so it
+            // can be rebuilt deterministically. These bars are never part of the market bar store.
+            """
+            CREATE TABLE paper_accounts (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                feed TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                config TEXT NOT NULL,
+                started_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE paper_bars (
+                account_id TEXT NOT NULL REFERENCES paper_accounts(id) ON DELETE CASCADE,
+                time INTEGER NOT NULL,
+                bo REAL NOT NULL, bh REAL NOT NULL, bl REAL NOT NULL, bc REAL NOT NULL,
+                ao REAL, ah REAL, al REAL, ac REAL,
+                volume REAL NOT NULL DEFAULT 0,
+                origin TEXT NOT NULL,
+                PRIMARY KEY (account_id, time)
+            ) WITHOUT ROWID;
+            CREATE TABLE paper_actions (
+                account_id TEXT NOT NULL REFERENCES paper_accounts(id) ON DELETE CASCADE,
+                seq INTEGER NOT NULL,
+                data TEXT NOT NULL,
+                PRIMARY KEY (account_id, seq)
+            )
+            """.trimIndent(),
         )
     }
 }

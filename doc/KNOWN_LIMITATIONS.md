@@ -9,8 +9,14 @@ matters.
   `Patterns.kt`); it will disagree with a human eye on borderline shapes. Multi-parameter (grid)
   sensitivity is not implemented (one parameter at a time only).
 - Visual strategy builder: no pattern conditions yet, no trailing stops, one position at a time.
-- **Phase 5 leftovers**: live paper trading, OANDA and MT5 adapters. cTrader is the only live
-  provider.
+- **Phase 5 leftovers**: OANDA and MT5 adapters. cTrader is the only live provider.
+- **Live paper trading** works on completed M1 bars: stops and targets are checked once a minute,
+  equity is marked at minute closes, and every command takes effect at the next minute boundary
+  (up to a minute later than at a real broker). One instrument per account. A strategy's warm-up
+  sees no positions before the account existed. Minutes missed while disconnected are not
+  replayed later (only those already in the bar store when the next live minute arrives); they
+  are reported as gaps. No trailing stops, no account reset (stop it and start a new one).
+  Commands are refused while no feed of the account's kind is connected.
 - **Economic calendar**: no historical calendar ships with the app and no free history provider
   is built in; backtests need calendar CSV files. The optional weekly feed covers the current
   week only. The news filter gates new entries only (open positions are not closed or protected

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BookOpen, CalendarDays, Database, FlaskConical, History, LayoutDashboard, Settings as SettingsIcon, Workflow, Moon, Sun, X, WifiOff, Radio } from 'lucide-react'
+import { BookOpen, CalendarDays, Database, FlaskConical, History, LayoutDashboard, Settings as SettingsIcon, Workflow, Moon, Sun, X, WifiOff, Radio, Wallet } from 'lucide-react'
 import { api, liveApi, type IndicatorMetadata, type Instrument } from './api'
 import { AppCtx, type AppSettings, Loading, usePersistentState } from './ui'
 import { Workspace } from './pages/Workspace'
@@ -10,6 +10,7 @@ import { Settings } from './pages/Settings'
 import { Strategies } from './pages/Strategies'
 import { Backtesting } from './pages/Backtesting'
 import { Live } from './pages/Live'
+import { Paper } from './pages/Paper'
 import { Calendar } from './pages/Calendar'
 
 const PAGES = [
@@ -18,6 +19,7 @@ const PAGES = [
   { id: 'strategies', label: 'Strategies', icon: Workflow },
   { id: 'backtest', label: 'Backtesting', icon: FlaskConical },
   { id: 'live', label: 'Live', icon: Radio },
+  { id: 'paper', label: 'Paper Trading', icon: Wallet },
   { id: 'journal', label: 'Trading Journal', icon: BookOpen },
   { id: 'data', label: 'Market Data', icon: Database },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
@@ -66,7 +68,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return
-      const n = Number(e.key)
+      const n = e.key === '0' ? 10 : Number(e.key)
       if (n >= 1 && n <= PAGES.length) setPage(PAGES[n - 1].id)
     }
     window.addEventListener('keydown', onKey)
@@ -128,7 +130,7 @@ export function App() {
           {PAGES.map((p, i) => {
             const Icon = p.icon
             return (
-              <button key={p.id} onClick={() => setPage(p.id)} title={`${p.label} (${i + 1})`}
+              <button key={p.id} onClick={() => setPage(p.id)} title={`${p.label} (${(i + 1) % 10})`}
                 className={`flex items-center gap-2.5 h-8 px-2.5 rounded-[3px] text-left ${page === p.id ? 'bg-panel-2 text-fg' : 'text-muted hover:text-fg hover:bg-panel-2'}`}>
                 <Icon size={15} />{p.label}
               </button>
@@ -156,6 +158,7 @@ export function App() {
               {page === 'strategies' && <Strategies navigate={p => setPage(p as PageId)} />}
               {page === 'backtest' && <Backtesting />}
               {page === 'live' && <Live />}
+              {page === 'paper' && <Paper />}
               {page === 'journal' && <Journal />}
               {page === 'data' && <MarketData />}
               {page === 'calendar' && <Calendar />}

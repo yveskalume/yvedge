@@ -46,11 +46,15 @@ on 127.0.0.1 because there is no authentication.
    when data is stale, the spread is wide or the market is closed. YvEdge never places orders:
    you trade at your broker and record the fill. Notifications in-app, on the desktop and on
    Telegram.
-6. **Calendar** (optional): import an economic calendar CSV or fetch this week's events, see
+6. **Paper Trading** (optional, needs a connected feed): start a simulated account that trades on
+   live minutes, by hand or with a strategy that trades automatically using the backtest engine.
+   Orders take effect at the next minute and fill at its open; the account survives restarts and
+   its trades go to the journal as "paper". Accounts on the simulated feed are labelled so.
+7. **Calendar** (optional): import an economic calendar CSV or fetch this week's events, see
    the trading sessions in your time zone, and turn on the news filter in a backtest or the
    scanner to skip entries around scheduled releases. Periods without calendar data are reported
    as "not evaluated", never as "no news".
-7. **Trading Journal**: every simulated trade is recorded; add notes, tags, screenshots and
+8. **Trading Journal**: every simulated trade is recorded; add notes, tags, screenshots and
    whether you followed your rules. Export to CSV.
 
 ## Development

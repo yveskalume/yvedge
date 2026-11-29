@@ -84,3 +84,22 @@ Judgement calls made where `PRODUCT.md` left room, with the reasoning. Newest la
     spread) only block entry, but a scheduled blackout usually lasts longer than a setup's expiry.
 35. **Ambiguous numeric dates in calendar CSVs are read month-first** (the US export convention)
     unless a first component above 12 shows the file is day-first; the import says which was used.
+36. **Live paper trading reuses the simulated broker on completed M1 bars**, not a separate
+    quote-level engine. Results are then directly comparable with backtests and replay, and the
+    execution rules stay in one place. The cost is minute resolution: stops are checked once a
+    minute and equity is marked at minute closes.
+37. **Every paper command takes effect at the next minute boundary.** Applying it to the minute in
+    progress would let a market order fill at that minute's open, a price that was already visible
+    when the order was given. Waiting for the next minute is conservative (up to a minute late)
+    and keeps the account a deterministic function of its bars and commands.
+38. **A paper account stores its own bars and commands** and is rebuilt from them on restart,
+    like replay sessions. Its bars live in `paper_bars`, not the market bar store, so the
+    "simulated data is never stored as market data" rule holds for accounts on the simulated feed.
+39. **One instrument per paper account.** The simulated broker is single-instrument; a
+    multi-instrument account would need shared margin and currency conversion across instruments.
+    Several accounts can run side by side.
+40. **Paper accounts are bound to the feed kind they were created on.** Mixing simulated-feed and
+    live minutes in one account would make its results meaningless; it pauses instead.
+41. **Strategy decision handling was moved out of the backtester into `DecisionExecutor`**, shared
+    by backtests and paper accounts, so a strategy cannot trade differently in the two.
+

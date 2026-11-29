@@ -62,10 +62,11 @@ Also added beyond the roadmap: a strategy assistant in Market Replay that explai
 rules on the revealed candles and can copy its latest signal into the order ticket (manual
 execution assistance).
 
-## Phase 5: live market analysis: partly done
+## Phase 5: live market analysis: done (cTrader not yet verified against a real account)
 
 Started at the user's request (see `DECISIONS.md` 20). Covers the "Live Trading Assistant and
-Broker Integration" section of the product spec, with manual execution only.
+Broker Integration" section of the product spec, with manual execution only at the broker and
+simulated execution in paper accounts.
 
 | Item | Status |
 |---|---|
@@ -77,6 +78,6 @@ Broker Integration" section of the product spec, with manual execution only.
 | Signal notifications | Done: in-app toasts, desktop notifications (opt-in), Telegram bot |
 | Manual execution workflow | Done: copy parameters, record the trade placed at the broker with the real fill, record the close; goes to the journal as source `live`, kept apart from simulated trades |
 | Trading safety rules | Done: stale data, wide spread, market closed, expired signal, price moved past entry, daily loss limit, missing or invalid sizing all block a setup |
-| Live paper trading | Not done |
+| Live paper trading | Done: Paper Trading page; simulated accounts (one instrument each, several side by side) on completed live M1 bars with the shared simulated broker; manual market/limit/stop orders, modify, partial close, stop; optional strategy (built-in, saved or visual) trading automatically with the backtest engine and decision code, risk-based sizing and optional news filter; commands take effect at the next minute boundary; deterministic rebuild after restart; gaps reported; metrics and equity like a backtest; journal source `paper`; scanner setups can be sent to a paper account. Bound to the feed kind it was created on; simulated-feed accounts are labelled everywhere |
 | Economic calendar integration | Done: Calendar page (week view, currency/impact/type filters, DST-aware sessions), CSV import with declared coverage, optional Forex Factory weekly feed behind a replaceable `EconomicCalendarProvider`; news filter for backtests (per-run report, flagged unevaluated entries) and the live scanner (blocks and invalidates setups); "not evaluated" wherever no calendar covers the period |
 | Tested against a real cTrader account | Not done from the build environment (no credentials); covered by a fake protocol server in tests |

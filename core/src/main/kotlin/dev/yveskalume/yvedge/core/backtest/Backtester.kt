@@ -9,11 +9,8 @@ import dev.yveskalume.yvedge.core.calendar.NewsFilterConfig
 import dev.yveskalume.yvedge.core.calendar.NewsStatus
 import dev.yveskalume.yvedge.core.execution.ExecutionConfig
 import dev.yveskalume.yvedge.core.execution.ExitReason
-import dev.yveskalume.yvedge.core.execution.OrderRequest
-import dev.yveskalume.yvedge.core.execution.OrderType
 import dev.yveskalume.yvedge.core.execution.RiskLimits
 import dev.yveskalume.yvedge.core.execution.SimulatedBroker
-import dev.yveskalume.yvedge.core.execution.SubmitResult
 import dev.yveskalume.yvedge.core.execution.Trade
 import dev.yveskalume.yvedge.core.indicator.AtrIndicator
 import dev.yveskalume.yvedge.core.indicator.EmaIndicator
@@ -22,10 +19,9 @@ import dev.yveskalume.yvedge.core.market.Instrument
 import dev.yveskalume.yvedge.core.market.MarketBar
 import dev.yveskalume.yvedge.core.market.Timeframe
 import dev.yveskalume.yvedge.core.market.aggregate
-import dev.yveskalume.yvedge.core.risk.PositionSizer
-import dev.yveskalume.yvedge.core.risk.SizingRequest
 import dev.yveskalume.yvedge.core.strategy.Condition
 import dev.yveskalume.yvedge.core.strategy.Decision
+import dev.yveskalume.yvedge.core.strategy.DecisionExecutor
 import dev.yveskalume.yvedge.core.strategy.Frame
 import dev.yveskalume.yvedge.core.strategy.FrameView
 import dev.yveskalume.yvedge.core.strategy.StrategyContext
@@ -238,7 +234,7 @@ object Backtester {
                     }
                     newsCheck = check
                 }
-                actions += apply(d, broker, instrument, config, strategy, evaluation.summary(), rejected, now)?.also { id ->
+                actions += apply(d, broker, config, strategy, evaluation.summary(), rejected, now)?.also { id ->
                     if (id.startsWith("#")) {
                         val orderId = id.drop(1).toLong()
                         contexts[orderId] = EntryContext(now, evaluation.conditions, snapshotIndicators(views, entryTf), regime(views.getValue(Timeframe.H4)), newsCheck)
@@ -351,47 +347,12 @@ object Backtester {
 
     /** Returns "#orderId" for an accepted entry, a description for other actions, or null. */
     private fun apply(
-        d: Decision, broker: SimulatedBroker, instrument: Instrument, config: BacktestConfig, strategy: StrategyDefinition,
+        d: Decision, broker: SimulatedBroker, config: BacktestConfig, strategy: StrategyDefinition,
         reason: String, rejected: MutableList<String>, now: Long,
-    ): String? = when (d) {
-        is Decision.Enter -> {
-            val snap = broker.snapshot()
-            val quote = broker.quote()
-            val entry = if (d.side == dev.yveskalume.yvedge.core.execution.Side.BUY) quote?.second else quote?.first
-            if (entry == null) null else {
-                val risk = d.riskPercent?.let { BigDecimal.valueOf(it) } ?: config.riskPercent
-                val sizing = PositionSizer.size(
-                    SizingRequest(instrument.symbol, config.execution.accountCurrency, snap.equity, risk, d.side, entry,
-                        instrument.roundPrice(d.stopLoss), takeProfit = d.takeProfit?.let { instrument.roundPrice(it) },
-                        leverage = config.execution.leverage, commissionPerLotPerSide = config.execution.commissionPerLotPerSide),
-                    instrument,
-                )
-                if (!sizing.ok || sizing.lots.signum() == 0) {
-                    rejected += "${java.time.Instant.ofEpochMilli(now)}: entry skipped: ${sizing.messages.joinToString(" ")}"
-                    null
-                } else {
-                    val res = broker.submit(OrderRequest(d.side, OrderType.MARKET, sizing.lots, null, instrument.roundPrice(d.stopLoss),
-                        d.takeProfit?.let { instrument.roundPrice(it) }, source = strategy.id, reason = reason))
-                    when (res) {
-                        is SubmitResult.Accepted -> "#${res.orderId}"
-                        is SubmitResult.Rejected -> { rejected += "${java.time.Instant.ofEpochMilli(now)}: ${res.reasons.joinToString("; ")}"; null }
-                    }
-                }
-            }
-        }
-        is Decision.Exit -> {
-            val targets = broker.positions.filter { it.source == strategy.id && (d.positionId == null || it.id == d.positionId) }
-            targets.forEach { broker.requestClose(it.id, null, ExitReason.STRATEGY, d.reason) }
-            if (targets.isEmpty()) null else "exit ${targets.joinToString { "#${it.id}" }}: ${d.reason}"
-        }
-        is Decision.ModifyStop -> {
-            val pos = broker.positions.firstOrNull { it.id == d.positionId }
-            if (pos == null) null else broker.modifyPosition(pos.id, instrument.roundPrice(d.price), pos.takeProfit).let { if (it.isEmpty()) "stop #${pos.id} -> ${d.price}" else { rejected += it.joinToString(); null } }
-        }
-        is Decision.ModifyTarget -> {
-            val pos = broker.positions.firstOrNull { it.id == d.positionId }
-            if (pos == null) null else broker.modifyPosition(pos.id, pos.stopLoss, instrument.roundPrice(d.price)).let { if (it.isEmpty()) "target #${pos.id} -> ${d.price}" else { rejected += it.joinToString(); null } }
-        }
+    ): String? {
+        val outcome = DecisionExecutor.apply(d, broker, config.execution, config.riskPercent, strategy.id, reason)
+        outcome.rejection?.let { rejected += "${java.time.Instant.ofEpochMilli(now)}: $it" }
+        return outcome.action
     }
 
     private fun snapshotIndicators(views: Map<Timeframe, FrameView>, entryTf: Timeframe): Map<String, Double?> {

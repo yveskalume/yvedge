@@ -32,6 +32,10 @@
     `CalendarData.check` (blackout windows, coverage, NOT EVALUATED when data is missing).
   - `live`: `Quote`, `LiveBarBuilder` (quotes to M1 bars), `TradingCalendar`, `TradeSetup` and
     `SetupRules` (safety blockers, setup lifecycle), `LiveTrades` (manual trade P&L).
+  - `paper`: `PaperAccount` (a `SimulatedBroker` fed with live bars; commands applied at the next
+    minute boundary; deterministic rebuild from bars + actions; gaps, equity, metrics).
+  - `strategy/DecisionExecutor`: turns strategy decisions into broker orders; shared by the
+    backtester and paper accounts.
 - **server**: `Main.kt` wiring (`AppContext`), `Routes.kt` (HTTP API), `db/` (JDBC wrapper,
   migrations, stores), `data/` (providers, CSV parser, import jobs), services.
   - `live/`: `LiveDataProvider` (cTrader in `CTrader.kt`, `SimulatedLiveProvider`),
@@ -39,6 +43,8 @@
     `ScannerService` (strategy evaluation on closed candles, setups), `NotificationCenter`
     (in-app and Telegram), `LiveTradesService`, `CredentialStore` (keychain or owner-only file),
     `LiveController` (settings, OAuth, connect).
+  - `paper/`: `PaperTradingService` (feeds live bars to paper accounts, runs their strategies,
+    persists bars and commands, rebuilds on start, journals trades as source `paper`), routes.
   - `calendar/`: `CalendarStore` (imports with coverage, events), `CalendarCsv` (parser),
     `CalendarService` (CSV import, `EconomicCalendarProvider`s such as the Forex Factory weekly
     export, auto-refresh), routes.
@@ -64,6 +70,11 @@ cursor; closed trades are mirrored into `trades` for the journal.
 with progress and cancellation, then runs validation segments, stores the JSON result and mirrors
 trades into the journal. With the news filter on, it passes a `CalendarData` snapshot of the
 window; the backtester checks it on each entry decision and reports what it skipped.
+
+**Paper trading**: `PaperTradingService` listens to completed bars from `LiveMarketService`. For
+each account on that instrument and feed kind it applies due commands, feeds the bar to the
+account's broker, stores the bar, evaluates the account's strategy on an entry-candle close and
+records its decisions as commands for the next bar, then mirrors closed trades into the journal.
 
 ## Persistence
 
@@ -93,6 +104,8 @@ are stored as JSON produced by the same serializers the API uses.
 | `GET /api/live/notifications?after=`, `POST /api/live/telegram/test` | Notifications |
 | `GET /api/live/broker` | Read-only broker account, positions, orders, specs |
 | `GET/POST /api/live/trades`, `POST /api/live/trades/{id}/close` | Trades placed manually at the broker |
+| `GET/POST /api/paper`, `GET/DELETE /api/paper/{id}`, `GET .../performance` | Paper accounts, state, metrics and equity |
+| `POST /api/paper/{id}/(orders,orders/{oid}/cancel,positions/{pid}/modify,positions/{pid}/close,stop)` | Paper commands (take effect at the next minute) |
 | `GET /api/calendar/events?from=&to=&currencies=&minImpact=` | Economic events |
 | `GET /api/calendar/imports`, `DELETE /api/calendar/imports/{id}`, `POST /api/calendar/imports/csv` | Calendar imports and their coverage |
 | `GET /api/calendar/providers`, `POST .../{id}/fetch`, `PUT .../{id}/auto-refresh` | Online calendar sources |

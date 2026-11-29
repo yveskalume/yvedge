@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Copy, Link2, Plug, PlugZap, Play, Send, Trash2, X } from 'lucide-react'
 import {
-  api, calendarApi, liveApi, strategyApi, RULE_BUILDER_ID, type LiveNews, type ChartData, type LiveStatus, type LiveTradeRecord, type ScannerEntry, type ScannerSettings,
+  api, calendarApi, liveApi, paperApi, strategyApi, RULE_BUILDER_ID, type LiveNews, type ChartData, type LiveStatus, type LiveTradeRecord, type ScannerEntry, type ScannerSettings,
   type Side, type Timeframe, type TradeSetup,
 } from '../api'
 import { ChartArea, DEFAULT_INDICATORS, InstrumentSelect, TimeframeSelect, type IndicatorConfig } from '../chart/ChartArea'
@@ -258,12 +258,51 @@ function SetupDetail({ setup: s, status, onClose, onChanged }: { setup: TradeSet
         <div className="flex gap-1 flex-wrap">
           <button className="btn" onClick={() => { navigator.clipboard?.writeText(params).then(() => notify('Trade parameters copied'), () => notify(params)) }}><Copy size={12} />Copy parameters</button>
           <button className="btn btn-primary" onClick={() => setRecord(true)}>I placed this trade</button>
+          {s.status === 'CONFIRMED' && <PaperTradeSetup setup={s} simulated={status.simulated} />}
           {s.status === 'CONFIRMED' && <button className="btn" onClick={async () => { await liveApi.dismiss(s.id); onChanged() }}>Dismiss</button>}
         </div>
         <div className="label leading-snug">YvEdge never sends orders. Place the trade at your broker, then record the price you actually got.</div>
       </div>
       {record && <RecordTrade setup={s} now={status.now} onClose={() => setRecord(false)} />}
     </Panel>
+  )
+}
+
+/** Sends a confirmed setup to a paper account on the same instrument and feed, as a market order. */
+function PaperTradeSetup({ setup: s, simulated }: { setup: TradeSetup; simulated: boolean }) {
+  const { notify } = useApp()
+  const [open, setOpen] = useState(false)
+  const accounts = useAsync(() => open ? paperApi.list() : Promise.resolve([]), [open])
+  const [pick, setPick] = useState('')
+  const usable = (accounts.data ?? []).filter(a => a.status === 'ACTIVE' && a.meta.symbol === s.symbol && (a.meta.feed === 'simulated') === simulated)
+  const inst = useApp().instruments.find(i => i.symbol === s.symbol)
+  const send = async () => {
+    const id = pick || usable[0]?.meta.id
+    if (!id || !s.sizing) return
+    const p = inst?.pricePrecision ?? 5
+    try {
+      await paperApi.submit(id, { side: s.side, type: 'MARKET', lots: s.sizing.lots, stopLoss: s.stopLoss.toFixed(p), takeProfit: s.takeProfit !== null ? s.takeProfit.toFixed(p) : null, reason: `Setup: ${s.strategyName}` })
+      notify('Paper order queued: it fills at the next minute open')
+      setOpen(false)
+    } catch (e) { notify((e as Error).message, 'error') }
+  }
+  if (!open) return <button className="btn" disabled={!s.sizing} onClick={() => setOpen(true)}>Paper trade this</button>
+  return (
+    <Modal title={`Paper trade: ${s.side} ${s.symbol}`} onClose={() => setOpen(false)} width={420}>
+      <div className="p-3 flex flex-col gap-2">
+        {!accounts.data ? <Loading /> : usable.length === 0 ? (
+          <Notice kind="warn">No active paper account on {s.symbol} for the {simulated ? 'simulated' : 'live'} feed. Create one on the <a className="underline" href="#/paper">Paper Trading page</a>.</Notice>
+        ) : <>
+          <Field label="Paper account">
+            <select className="field" value={pick || usable[0].meta.id} onChange={e => setPick(e.target.value)} aria-label="Paper account for setup">
+              {usable.map(a => <option key={a.meta.id} value={a.meta.id}>{a.meta.name}</option>)}
+            </select>
+          </Field>
+          <div className="label leading-snug">Market order for {s.sizing?.lots} lots (the setup's size) with stop {s.stopLoss} and target {s.takeProfit ?? 'none'}. It fills at the open of the next minute, which can differ from the proposed entry.</div>
+          <button className="btn btn-primary justify-center" onClick={send}>Send to paper account</button>
+        </>}
+      </div>
+    </Modal>
   )
 }
 

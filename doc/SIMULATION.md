@@ -183,3 +183,53 @@ quiet.
   (open, the extreme nearer the open, the other extreme, close); bars without an ask use a fixed
   spread (1 pip EUR/USD, 0.30 XAU/USD). Closures longer than 5 minutes are skipped by moving the
   clock forward.
+
+## Live paper trading (Phase 5)
+
+A paper account is a simulated account on one instrument that trades on live minutes. It uses the
+same `SimulatedBroker` as replay and backtests, so every rule above (bid/ask, costs, gaps,
+ambiguity policy, margin, stop-out, risk limits) applies unchanged. What is specific:
+
+- **Input.** The account takes each completed live M1 bar of its instrument (built from quotes as
+  described in "Live assistant"), starting with the first full minute after it was created. It
+  only takes bars from the feed kind it was created on: an account started on the simulated feed
+  never receives live bars and the reverse. Old or duplicate bars are ignored.
+- **Commands take effect at the next minute boundary.** An order, change, cancel, close or stop
+  given at feed time t is applied just before the first bar that starts at or after the next
+  minute boundary after t. A market order therefore fills at the open of a minute that began
+  after it was placed (buy at ask, sell at bid, plus slippage), never at the price on screen or at
+  the open of the minute in which it was given. A changed stop or target is not tested against
+  prices from before the change. The cost is up to one minute of delay compared with a real
+  broker, which is the conservative direction for a simulator that only sees M1 bars.
+- **Strategy trading.** When a candle of the strategy's entry timeframe closes, the strategy is
+  evaluated with `StrategyEvaluator` on stored closed M1 history up to that close (look-ahead safe,
+  as in backtests), and its decisions are applied before the next bar: entries fill at the next M1
+  open, sized from the account's equity at the current ask (buy) or bid (sell) with
+  `PositionSizer` (floored). Decision handling is the backtester's own (`DecisionExecutor`). A
+  decision from a candle that reached the account more than 2 minutes (plus clock-rate slack) after
+  it closed is not acted on and is logged. With the news filter on, a blocked entry is skipped and
+  logged.
+- **Strategy state.** Each evaluation replays the strategy over the last days of stored history
+  (up to 5 days of evaluations, `lookbackDays` of warm-up). During that replay the strategy sees
+  the positions this account actually held at each time (rebuilt from its trades); before the
+  account existed it sees none. A strategy whose state depends on past positions can therefore
+  differ from a backtest over the same days that started earlier.
+- **Marking.** Equity, margin and unrealised P&L are marked at the close of the last processed
+  minute (the live quote is shown beside them); stops and targets are checked once per completed
+  minute, with the intrabar ambiguity rules of the simulator.
+- **Missing minutes.** If minutes are missing while the feed is connected (no quotes, a short
+  drop), bars already in the market bar store for those minutes (broker history recovery) are fed
+  first; they may be bid-only, in which case the ask uses the configured spread. Market minutes
+  that were never received are reported as gaps: stops and targets were not checked in them, and
+  a stop gapped through fills at the next bar's open.
+- **Disconnected feed.** The account pauses; commands are refused until a feed of its kind is
+  connected, because they could not take effect on a real next minute.
+- **Stop.** Cancels pending orders and closes every position at the next minute's open, then the
+  account ignores further bars.
+- **Reproducibility.** The account stores every bar it processed (`paper_bars`, separate from the
+  market bar store, so simulated-feed minutes are never stored as market data) and every command
+  with the minute it applies at (`paper_actions`). On restart it is rebuilt from them and reaches
+  exactly the same balance, positions and trades.
+- **Journal.** Closed trades are journalled with source `paper`, apart from manual broker trades
+  (`live`), replay and backtests. Names of accounts on the simulated feed say so.
+
